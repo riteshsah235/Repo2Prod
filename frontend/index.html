@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#14110d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3ead8" media="(prefers-color-scheme: light)" />
+    <meta name="description" content="Turn any messy prototype into a tested, production-ready service in one click. Paste a GitHub URL, get a verified pull request." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Repo2Prod · prototype to production in one click</title>
+    <script>
+      // Apply the saved theme before first paint to avoid a flash.
+      try { const t = localStorage.getItem('r2p-theme'); if (t) document.documentElement.dataset.theme = t } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
