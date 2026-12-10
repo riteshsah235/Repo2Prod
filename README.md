@@ -11,7 +11,7 @@ flowchart LR
   A[Clone] --> B[Analyze] --> C[Record] --> D[Refactor] --> E[Package] --> F[Verify]
   F -- gate failed --> G[Heal, max 3] --> F
   F -- all gates pass --> H[Document] --> I[Publish]
-```
+``` 
 
 | Stage | What happens |
 | --- | --- |
