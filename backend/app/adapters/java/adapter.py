@@ -465,7 +465,8 @@ class JavaAdapter(ServiceAdapter):
                 "RUN mvn -B -q dependency:go-offline\nCOPY src ./src\n"
                 "# Tests run in CI; the image only needs the compiled classes.\n"
                 "RUN mvn -B -q package -DskipTests \\\n"
-                " && mvn -B -q dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib\n"
+                " && mvn -B -q dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib \\\n"
+                " && mkdir -p target/lib\n"
             )
             if self.spring:
                 copy = "COPY --from=build /src/target/*.jar /app/app.jar\n"

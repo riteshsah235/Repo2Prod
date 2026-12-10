@@ -77,7 +77,8 @@ def _files(settings, job) -> dict[str, str]:
 
 
 def _assert_ready(job, *gates: str) -> dict:
-    assert job.status == JobStatus.COMPLETED, (job.error_summary, job.gates)
+    failing = [g for g in job.gates or [] if not g["passed"]]
+    assert job.status == JobStatus.COMPLETED, (job.error_summary, failing)
     assert job.outcome == JobOutcome.READY
     by_name = {g["name"]: g for g in job.gates}
     for name in gates:
