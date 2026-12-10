@@ -18,11 +18,23 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/sandbox --shell /usr/sbin/nologin sandbox
 
+# Toolchains for the JavaScript / TypeScript, Go and Java adapters. Each is copied from its
+# official image, so versions match the Dockerfiles that Repo2Prod generates for users.
+COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=golang:1.24 /usr/local/go /usr/local/go
+COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
+COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && ln -s /usr/share/maven/bin/mvn /usr/local/bin/mvn
+
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never \
-    PATH=/opt/venv/bin:$PATH \
+    JAVA_HOME=/opt/java/openjdk \
+    PATH=/opt/venv/bin:/usr/local/go/bin:/opt/java/openjdk/bin:$PATH \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
