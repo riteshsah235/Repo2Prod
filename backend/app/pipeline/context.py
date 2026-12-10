@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -74,10 +76,36 @@ class PipelineContext:
     notes: list[str] = field(default_factory=list)
     heal_attempts: int = 0
     started: float = field(default_factory=time.monotonic)
+    part: str = ""  # sub-folder handled by this context in a mixed repo ("" = whole repo)
 
     def __post_init__(self) -> None:
         self.repo_dir = self.workspace / "original"
         self.out_dir = self.workspace / "output"
+
+    @property
+    def log_prefix(self) -> str:
+        return f"[{self.part}] " if self.part else ""
+
+    @property
+    def project_name(self) -> str:
+        name = self.repo_full_name.split("/")[-1]
+        return f"{name}-{self.part.replace('/', '-')}" if self.part else name
+
+    def for_part(self, subdir: str) -> PipelineContext:
+        """A context scoped to one sub-project of a mixed repo. Notes and budgets are shared."""
+        child = copy.copy(self)
+        child.part = subdir
+        child.repo_dir = self.repo_dir / subdir
+        child.out_dir = self.out_dir / subdir
+        prefix = subdir.rstrip("/") + "/"
+        child.secrets = [
+            dataclasses.replace(s, file=s.file[len(prefix) :])
+            for s in self.secrets
+            if s.file.startswith(prefix)
+        ]
+        child.analysis, child.scorecard, child.report = {}, {}, {}
+        child.gates = []
+        return child
 
     # -- budgets ---------------------------------------------------------------------------
     def elapsed(self) -> float:

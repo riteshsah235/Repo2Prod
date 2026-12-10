@@ -200,4 +200,7 @@ def make_working_copy(src: Path, dest: Path) -> None:
     exclude = dest / ".git" / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     with exclude.open("a") as fh:
-        fh.write("\n.r2p/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\n.coverage\n")
+        fh.write(
+            "\n.r2p/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\n.coverage\n"
+            "node_modules/\ntarget/\ncoverage/\n"
+        )

@@ -39,8 +39,26 @@ _PASSTHROUGH_ENV = (
     "https_proxy",
     "http_proxy",
     "no_proxy",
+    "GOPROXY",
+    "GOSUMDB",
+    "npm_config_registry",
+    "JAVA_HOME",
 )
 _NETWORK_ENV = {"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"}
+# Toolchain caches live outside the workspace and are shared between jobs.
+_CACHE_ENV = (
+    "UV_CACHE_DIR",
+    "GOMODCACHE",
+    "GOCACHE",
+    "GOPATH",
+    "npm_config_cache",
+    "R2P_MAVEN_REPO",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "GRADLE_USER_HOME",
+)
+# JVM proxy settings ride on JAVA_TOOL_OPTIONS; only installs may use them.
+_INSTALL_ONLY_ENV = ("JAVA_TOOL_OPTIONS",)
 MAX_OUTPUT_BYTES = 1_000_000
 
 
@@ -48,7 +66,9 @@ def _limits() -> None:  # runs in the child before exec
     os.setsid()
     two_gb = 2 * 1024**3
     for limit, value in (
-        (resource.RLIMIT_AS, 4 * two_gb),
+        # RLIMIT_DATA caps memory that is actually writable. RLIMIT_AS would also count the
+        # large PROT_NONE reservations V8 (Node.js), the JVM and Go make up front.
+        (resource.RLIMIT_DATA, 2 * two_gb),
         (resource.RLIMIT_FSIZE, two_gb),
         (resource.RLIMIT_CORE, 0),
     ):
@@ -87,6 +107,9 @@ class LocalSandbox:
             # Best effort only: point proxies at a closed port so well-behaved clients fail fast.
             for key in _NETWORK_ENV:
                 child_env[key] = "http://127.0.0.1:9"
+            child_env["GOPROXY"] = "off"
+        else:
+            child_env.update({k: v for k in _INSTALL_ONLY_ENV if (v := os.environ.get(k))})
         child_env.update({"HOME": str(cwd), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"})
         if env:
             child_env.update(env)
@@ -94,9 +117,14 @@ class LocalSandbox:
         identity: dict = {}
         if self.run_as is not None:
             _chown_tree(cwd, self.run_as.pw_uid, self.run_as.pw_gid)
-            cache = child_env.get("UV_CACHE_DIR")
-            if cache and Path(cache).is_dir() and Path(cache).stat().st_uid != self.run_as.pw_uid:
-                _chown_tree(Path(cache), self.run_as.pw_uid, self.run_as.pw_gid)
+            for key in _CACHE_ENV:
+                cache = child_env.get(key)
+                if (
+                    cache
+                    and Path(cache).is_dir()
+                    and Path(cache).stat().st_uid != self.run_as.pw_uid
+                ):
+                    _chown_tree(Path(cache), self.run_as.pw_uid, self.run_as.pw_gid)
             identity = {"user": self.run_as.pw_uid, "group": self.run_as.pw_gid, "extra_groups": []}
 
         start = time.monotonic()

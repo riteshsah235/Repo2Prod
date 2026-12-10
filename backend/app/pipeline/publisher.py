@@ -23,13 +23,23 @@ def artifacts_dir(settings: Settings, job_id: str) -> Path:
     return settings.artifacts_dir / job_id
 
 
-def _stage_changes(out: Path) -> None:
-    shutil.rmtree(out / ".r2p", ignore_errors=True)
-    for cache in out.rglob("__pycache__"):
-        shutil.rmtree(cache, ignore_errors=True)
-    for name in (".pytest_cache", ".ruff_cache"):
-        shutil.rmtree(out / name, ignore_errors=True)
-    (out / ".coverage").unlink(missing_ok=True)
+SCRATCH_DIRS = {".r2p", "__pycache__", ".pytest_cache", ".ruff_cache"}
+# Build output and installed packages: removed unless the original repo tracked them.
+BUILD_DIRS = {"node_modules", "target", "coverage"}
+# Written under $HOME (the workspace) by toolchains; never part of a PR unless tracked.
+HOME_DIRS = {".config", ".cache", ".npm", ".m2", ".gradle", ".java", "go"}
+
+
+def _stage_changes(out: Path, original: Path) -> None:
+    for path in sorted(out.rglob("*"), key=lambda p: len(p.parts)):
+        if not path.is_dir() or ".git" in path.relative_to(out).parts[:1]:
+            continue
+        rel = path.relative_to(out)
+        tool_dir = path.name in BUILD_DIRS | HOME_DIRS
+        if path.name in SCRATCH_DIRS or (tool_dir and not (original / rel).exists()):
+            shutil.rmtree(path, ignore_errors=True)
+    for leftover in out.rglob(".coverage"):
+        leftover.unlink(missing_ok=True)
     run_git(["add", "-A"], cwd=out)
 
 
@@ -59,7 +69,7 @@ def changed_files(out: Path) -> list[dict[str, Any]]:
 
 def build_artifacts(ctx: PipelineContext) -> dict[str, Any]:
     out = ctx.out_dir
-    _stage_changes(out)
+    _stage_changes(out, ctx.repo_dir)
     diff = run_git(["diff", "--cached", "--no-color"], cwd=out, timeout=120).stdout
     target = artifacts_dir(ctx.settings, ctx.job_id)
     target.mkdir(parents=True, exist_ok=True)
@@ -119,6 +129,19 @@ def pr_body(ctx: PipelineContext, outcome: JobOutcome, files: list[dict]) -> str
     for g in ctx.gates:
         icon = "skipped" if g.skipped else ("pass" if g.passed else "**fail**")
         lines.append(f"| {g.label} | {icon}: {g.summary} |")
+    parts = ctx.report.get("parts") or []
+    if parts:
+        lines += [
+            "",
+            "### Parts",
+            "",
+            "| Folder | Language | Gates passed | Gates failed |",
+            "| --- | --- | --- | --- |",
+            *[
+                f"| `{p['part']}/` | {p['language']} | {p['gates_passed']} | {p['gates_failed']} |"
+                for p in parts
+            ],
+        ]
     secrets = sorted({s.env_name for s in ctx.secrets})
     if secrets:
         lines += [

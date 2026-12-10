@@ -1,23 +1,63 @@
-"""Readiness report for languages without an adapter yet: secrets, Dockerfile hint, README."""
+"""Readiness report for languages without an adapter yet.
+
+Nothing is refactored. Secrets are replaced with placeholders, and REPO2PROD_REPORT.md lists
+what the repo already has, what is missing and a starter Dockerfile for its language, so the
+Draft PR is useful on day one.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from app.adapters.base import LanguageAdapter
+from app.adapters.base import LanguageAdapter, language_census
 from app.events import emit
 from app.pipeline.context import GateResult, PipelineContext
 
-DOCKER_HINTS = {
-    "JavaScript": "node:22-slim",
-    "TypeScript": "node:22-slim",
-    "Go": "golang:1.25 (build) + distroless",
-    "Java": "eclipse-temurin:21-jre",
-    "Kotlin": "eclipse-temurin:21-jre",
-    "Rust": "rust:1 (build) + debian-slim",
-    "Ruby": "ruby:3.4-slim",
-    "PHP": "php:8.4-apache",
-    "C#": "mcr.microsoft.com/dotnet/aspnet:9.0",
+# language -> (manifest, lockfile, build+test commands, starter Dockerfile)
+PROFILES: dict[str, dict[str, str]] = {
+    "Rust": {
+        "manifest": "Cargo.toml",
+        "lock": "Cargo.lock",
+        "test": "cargo test",
+        "docker": "FROM rust:1 AS build\nWORKDIR /src\nCOPY . .\n"
+        "RUN cargo build --release\n\nFROM debian:bookworm-slim\n"
+        "COPY --from=build /src/target/release/app /usr/local/bin/app\n"
+        'USER 10001\nENV PORT=8080\nCMD ["app"]',
+    },
+    "Ruby": {
+        "manifest": "Gemfile",
+        "lock": "Gemfile.lock",
+        "test": "bundle exec rake test",
+        "docker": "FROM ruby:3.4-slim\nWORKDIR /app\nCOPY Gemfile* ./\n"
+        "RUN bundle install --without development test\nCOPY . .\n"
+        "USER 10001\nENV PORT=8080\n"
+        'CMD ["bundle", "exec", "rackup", "-o", "0.0.0.0", "-p", "8080"]',
+    },
+    "PHP": {
+        "manifest": "composer.json",
+        "lock": "composer.lock",
+        "test": "vendor/bin/phpunit",
+        "docker": "FROM php:8.4-apache\nCOPY . /var/www/html/\n"
+        "RUN sed -i 's/80/${PORT}/' /etc/apache2/ports.conf\nENV PORT=8080",
+    },
+    "C#": {
+        "manifest": "*.csproj",
+        "lock": "packages.lock.json",
+        "test": "dotnet test",
+        "docker": "FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build\nWORKDIR /src\nCOPY . .\n"
+        "RUN dotnet publish -c Release -o /out\n\n"
+        "FROM mcr.microsoft.com/dotnet/aspnet:9.0\nCOPY --from=build /out /app\n"
+        'WORKDIR /app\nUSER app\nENV ASPNETCORE_URLS=http://+:8080\nCMD ["dotnet", "App.dll"]',
+    },
+    "Kotlin": {
+        "manifest": "build.gradle.kts",
+        "lock": "gradle.lockfile",
+        "test": "./gradlew test",
+        "docker": "FROM gradle:8-jdk21 AS build\nWORKDIR /src\nCOPY . .\n"
+        "RUN gradle installDist --no-daemon\n\nFROM eclipse-temurin:21-jre\n"
+        "COPY --from=build /src/build/install/app /app\n"
+        'USER 10001\nENV PORT=8080\nCMD ["/app/bin/app"]',
+    },
 }
 
 
@@ -36,11 +76,12 @@ class ReadinessReportAdapter(LanguageAdapter):
         emit(
             ctx.job_id,
             "ANALYZING",
-            f"Detected {self.language}. A full adapter is on the "
-            "roadmap; producing a readiness report instead.",
+            f"{ctx.log_prefix}Detected {self.language}. Its adapter is on the roadmap; "
+            "producing a readiness report instead.",
             level="warning",
         )
         ctx.analysis["language"] = self.language
+        ctx.analysis["languages"] = dict(language_census(ctx.repo_dir).most_common(6))
 
     def characterize(self, ctx: PipelineContext) -> None:
         return None
@@ -73,13 +114,41 @@ class ReadinessReportAdapter(LanguageAdapter):
     def heal(self, ctx: PipelineContext) -> bool:
         return False
 
+    def _checks(self, root: Path) -> list[tuple[bool, str]]:
+        profile = PROFILES.get(self.language, {})
+        manifest = profile.get("manifest", "")
+        has = (lambda pattern: any(root.glob(pattern))) if manifest else (lambda _p: False)
+        tests = (
+            any(
+                p.is_dir()
+                for p in (root / "tests", root / "test", root / "spec", root / "src" / "test")
+            )
+            or any(root.rglob("*_test.*"))
+            or any(root.rglob("*Test.*"))
+        )
+        return [
+            (has(manifest) if manifest else False, f"Build manifest ({manifest or 'none known'})"),
+            (bool(profile) and has(profile.get("lock", "-")), "Lockfile with pinned dependencies"),
+            (tests, "Automated tests"),
+            ((root / ".github" / "workflows").is_dir(), "CI workflow"),
+            ((root / "Dockerfile").exists(), "Dockerfile"),
+            ((root / "README.md").exists(), "README"),
+            (any(root.glob("LICENSE*")), "License"),
+        ]
+
     def document(self, ctx: PipelineContext) -> None:
         secrets = sorted({s.env_name for s in ctx.secrets})
+        profile = PROFILES.get(self.language, {})
         lines = [
             "# Production readiness report",
             "",
-            f"Repo2Prod does not have a {self.language} adapter yet, so it did not refactor "
-            "this code. Here is what it found and what to do next.",
+            f"Repo2Prod does not have a {self.language} adapter yet, so it did not refactor or "
+            "run this code. Here is what it found and what to do next. Adapters ship one language "
+            "at a time, each only after it passes its own benchmark.",
+            "",
+            "## What the repo has",
+            "",
+            *[f"- [{'x' if ok else ' '}] {label}" for ok, label in self._checks(ctx.repo_dir)],
             "",
             "## Secrets",
             "",
@@ -88,21 +157,37 @@ class ReadinessReportAdapter(LanguageAdapter):
             f"- `{name}`: replaced with a placeholder. Rotate it now; it is still in git history."
             for name in secrets
         ] or ["- None found."]
+        if profile:
+            lines += [
+                "",
+                "## Starter Dockerfile",
+                "",
+                "A starting point (adjust the binary or entry point name):",
+                "",
+                "```dockerfile",
+                profile["docker"],
+                "```",
+                "",
+                f"Run the tests with `{profile['test']}` in CI before building the image.",
+            ]
+        else:
+            lines += [
+                "",
+                "## Suggested container",
+                "",
+                "Start from your language's official slim image, run as a non-root user, read "
+                "the port from `$PORT` and expose a `/health` endpoint.",
+            ]
         lines += [
-            "",
-            "## Suggested container",
-            "",
-            f"Start from `{DOCKER_HINTS.get(self.language, 'an official slim image')}`, "
-            "run as a non-root user and expose a `/health` endpoint.",
             "",
             "## Checklist",
             "",
-            "- [ ] Move configuration to environment variables",
+            "- [ ] Move configuration and keys to environment variables",
             "- [ ] Add a lockfile and pin dependencies",
             "- [ ] Add unit tests and a CI workflow",
             "- [ ] Add a Dockerfile and a health check",
             "",
         ]
-        path = ctx.out_dir / "REPO2PROD_REPORT.md"
-        path.write_text("\n".join(lines))
+        (ctx.out_dir / "REPO2PROD_REPORT.md").write_text("\n".join(lines))
         ctx.report["readiness"] = True
+        ctx.report["mode"] = "report"

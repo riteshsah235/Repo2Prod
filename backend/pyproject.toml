@@ -14,6 +14,7 @@ dependencies = [
     "httpx>=0.28",
     "radon>=6.0",
     "ruff>=0.8",
+    "lizard>=1.26.1",
 ]
 
 [project.optional-dependencies]
@@ -44,6 +45,13 @@ ignore = ["S603", "S607", "S404", "S101", "B008", "RUF012"]
 # Template modules hold generated-code strings whose lines must stay verbatim.
 "app/adapters/python/generator.py" = ["E501"]
 "app/adapters/python/characterize.py" = ["E501"]
+"app/adapters/javascript/scripts.py" = ["E501"]
+"app/adapters/go/scripts.py" = ["E501"]
+"app/adapters/java/runtime.py" = ["E501"]
+# These adapters assemble generated Go, Java and JavaScript sources line by line.
+"app/adapters/javascript/adapter.py" = ["E501"]
+"app/adapters/go/adapter.py" = ["E501"]
+"app/adapters/java/adapter.py" = ["E501"]
 "app/api/meta.py" = ["E501"]
 "app/security.py" = ["S105"]
 

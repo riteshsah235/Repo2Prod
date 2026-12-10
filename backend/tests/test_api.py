@@ -18,7 +18,8 @@ def test_health_meta_and_security_headers(client):
     assert r.json()["status"] == "ok"
     assert r.headers["x-content-type-options"] == "nosniff"
     meta = client.get("/api/v1/meta").json()
-    assert meta["languages"][0]["status"] == "supported"
+    assert meta["languages"][0]["status"] == "stable"
+    assert {"JavaScript / TypeScript", "Go", "Java"} <= {lang["name"] for lang in meta["languages"]}
     assert meta["features"]["llm"] is False
 
 

@@ -6,7 +6,17 @@ from app.db import session_scope
 from app.models import Job, JobOutcome, JobStatus, User
 from app.pipeline.publisher import artifacts_dir
 from app.worker import Worker
-from tests.sample_repos import FAKE_OPENAI_KEY, make_js_repo, make_messy_repo
+from tests.sample_repos import (
+    FAKE_OPENAI_KEY,
+    FAKE_STRIPE_KEY,
+    make_go_repo,
+    make_java_repo,
+    make_messy_repo,
+    make_mixed_repo,
+    make_node_service_repo,
+    make_rust_repo,
+    make_ts_repo,
+)
 
 
 def _run(repo, settings) -> Job:
@@ -61,11 +71,108 @@ def test_messy_python_repo_becomes_a_verified_service(tmp_path, isolated_setting
     assert "Rotate these keys now" in job.report["pr_body"]
 
 
+def _files(settings, job) -> dict[str, str]:
+    with zipfile.ZipFile(artifacts_dir(settings, job.id) / "repo.zip") as zf:
+        return {n: zf.read(n).decode(errors="replace") for n in zf.namelist()}
+
+
+def _assert_ready(job, *gates: str) -> dict:
+    assert job.status == JobStatus.COMPLETED, (job.error_summary, job.gates)
+    assert job.outcome == JobOutcome.READY
+    by_name = {g["name"]: g for g in job.gates}
+    for name in gates:
+        assert by_name[name]["passed"] and not by_name[name]["skipped"], by_name[name]
+    return by_name
+
+
+def _assert_clean_tree(files: dict[str, str]) -> None:
+    junk = (".r2p/", "node_modules/", "target/", ".config/", ".cache/", ".m2/")
+    assert not [n for n in files if n.startswith(junk) or "/.r2p/" in n]
+
+
+def test_typescript_library_becomes_a_verified_service(tmp_path, isolated_settings):
+    job = _run(make_ts_repo(tmp_path / "shop"), isolated_settings)
+    _assert_ready(job, "tests", "golden", "boot", "secrets", "syntax")
+    assert job.language == "JavaScript / TypeScript"
+    sc = job.scorecard
+    assert sc.endpoints_generated == 5 and sc.golden_tests_recorded >= 8
+    assert sc.golden_tests_passed == sc.golden_tests_recorded and sc.coverage_after > 70
+    files = _files(isolated_settings, job)
+    _assert_clean_tree(files)
+    assert "'/run/applyDiscount'" in files["service/server.mjs"]
+    assert "registerHooks" in files["service/register.mjs"]  # extensionless TS imports
+    assert "process.env.STRIPE_SECRET_KEY" in files["src/config.ts"]
+    assert FAKE_STRIPE_KEY not in "".join(files.values())
+    assert "node --import ./service/register.mjs --test" in files["package.json"]
+    assert {"Dockerfile", "render.yaml", ".github/workflows/ci.yml", "AGENTS.md"} <= set(files)
+    excluded = {e["name"]: e["reason"] for e in job.report["excluded"]}
+    assert "async" in excluded["src/pricing.ts:fetchRates"]
+
+
+def test_existing_node_server_is_hardened_in_place(tmp_path, isolated_settings):
+    job = _run(make_node_service_repo(tmp_path / "notes"), isolated_settings)
+    _assert_ready(job, "tests", "golden", "boot")
+    assert job.report["mode"] == "service" and job.report["endpoints"] == []
+    files = _files(isolated_settings, job)
+    assert ".listen(process.env.PORT || 3000" in files["index.js"]
+    assert "process.env.OPENAI_API_KEY" in files["index.js"]
+    assert "summarize" in files["tests/repo2prod/golden.test.mjs"]
+    assert '"node", "index.js"' in files["Dockerfile"].replace("[", "").replace("]", "")
+
+
+def test_go_module_becomes_a_verified_service(tmp_path, isolated_settings):
+    job = _run(make_go_repo(tmp_path / "textkit"), isolated_settings)
+    _assert_ready(job, "format", "vet", "build", "tests", "golden", "boot")
+    files = _files(isolated_settings, job)
+    _assert_clean_tree(files)
+    assert 'route(mux, "/run/WordCount"' in files["cmd/service/main.go"]
+    assert "func TestRepo2ProdGolden" in files["textkit/repo2prod_golden_test.go"]
+    assert 'var apiKey = os.Getenv("OPENAI_API_KEY")' in files["textkit/client.go"]
+    # Authorized() changes once the key leaves the code, so it must not be a golden case.
+    assert "Authorized" not in files["textkit/repo2prod_golden_test.go"]
+    assert any("Authorized()" in note for note in job.report["notes"])
+    assert "distroless" in files["Dockerfile"]
+
+
+def test_plain_java_moves_to_maven_and_becomes_a_service(tmp_path, isolated_settings):
+    job = _run(make_java_repo(tmp_path / "geometry"), isolated_settings)
+    _assert_ready(job, "build", "tests", "golden", "boot")
+    files = _files(isolated_settings, job)
+    _assert_clean_tree(files)
+    assert "src/main/java/com/example/geometry/Geometry.java" in files
+    assert (
+        "Geometry.java" not in files
+        and "<artifactId>junit-jupiter</artifactId>" in files["pom.xml"]
+    )
+    assert 'ROUTES.put("/run/area"' in files["src/main/java/service/ApiServer.java"]
+    assert "void StringTools_shout_1()" in files["src/test/java/service/Repo2ProdGoldenTest.java"]
+    excluded = {e["name"]: e["reason"] for e in job.report["excluded"]}
+    assert "overloaded" in excluded["com.example.geometry.StringTools:pad"]
+    assert job.scorecard.coverage_after and job.scorecard.coverage_after > 50
+
+
+def test_mixed_repo_gets_one_adapter_per_part(tmp_path, isolated_settings):
+    job = _run(make_mixed_repo(tmp_path / "stack"), isolated_settings)
+    _assert_ready(job, "api/pytest", "api/golden", "web/tests", "web/golden", "web/boot")
+    assert job.language == "Mixed: Python + JS/TS"
+    parts = {p["part"]: p for p in job.report["parts"]}
+    assert parts["api"]["language"] == "Python + Jupyter" and parts["web"]["endpoints"] == 2
+    files = _files(isolated_settings, job)
+    assert {"api/api/main.py", "web/service/server.mjs", "docker-compose.yml"} <= set(files)
+    assert {".github/workflows/ci-api.yml", ".github/workflows/ci-web.yml"} <= set(files)
+    assert "working-directory: web" in files[".github/workflows/ci-web.yml"]
+    assert not any(n.startswith(("api/.github/", "web/.github/")) for n in files)
+    assert "rootDir: api" in files["render.yaml"] and "## Services" in files["README.md"]
+
+
 def test_unsupported_language_gets_a_readiness_report(tmp_path, isolated_settings):
-    job = _run(make_js_repo(tmp_path / "jsapp"), isolated_settings)
+    job = _run(make_rust_repo(tmp_path / "cli"), isolated_settings)
     assert job.status == JobStatus.NEEDS_REVIEW
     assert job.outcome == JobOutcome.REPORT
-    assert job.language == "JavaScript"
+    assert job.language == "Rust"
+    report = _files(isolated_settings, job)["REPO2PROD_REPORT.md"]
+    assert "- [x] Build manifest (Cargo.toml)" in report and "FROM rust:1" in report
+    assert FAKE_OPENAI_KEY not in _files(isolated_settings, job)["src/main.rs"]
 
 
 def test_oversized_repo_fails_with_a_clear_message(tmp_path, isolated_settings, monkeypatch):

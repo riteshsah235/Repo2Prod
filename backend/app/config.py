@@ -93,6 +93,11 @@ class Settings(BaseSettings):
         return self.data_dir / "artifacts"
 
     @property
+    def cache_dir(self) -> Path:
+        """Package caches shared by jobs (npm, Go modules, Maven), never part of a PR."""
+        return self.data_dir / "cache"
+
+    @property
     def sandbox_is_safe(self) -> bool:
         return (
             self.sandbox_backend != "local"
