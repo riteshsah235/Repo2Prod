@@ -1,7 +1,12 @@
 import { test, expect } from '@playwright/test'
 
-const PY_REPO = process.env.E2E_PY_REPO || '/tmp/demo-repos/hackathon-sentiment'
-const JS_REPO = process.env.E2E_JS_REPO || '/tmp/demo-repos/express-app'
+const DEMOS = process.env.E2E_DEMO_DIR || '/tmp/demo-repos'
+const PY_REPO = `${DEMOS}/hackathon-sentiment`
+const TS_REPO = `${DEMOS}/shop-pricing-ts`
+const GO_REPO = `${DEMOS}/textkit-go`
+const JAVA_REPO = `${DEMOS}/geometry-java`
+const MIXED_REPO = `${DEMOS}/mixed-stack`
+const RUST_REPO = `${DEMOS}/rust-cli`
 
 async function noHorizontalOverflow(page) {
   // body clips overflow-x, so also look for any element poking past the viewport edge
@@ -31,6 +36,13 @@ function collectErrors(page) {
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   return errors
+}
+
+async function startRun(page, repo) {
+  await page.goto('/')
+  await page.getByTestId('repo-url').first().fill(repo)
+  await page.getByTestId('submit-repo').first().click()
+  await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}$/)
 }
 
 test('home page renders cleanly and validates input', async ({ page }, info) => {
@@ -66,10 +78,7 @@ test('theme toggle switches and persists', async ({ page }) => {
 
 test('full run: messy Python repo becomes a verified service', async ({ page }, info) => {
   const errors = collectErrors(page)
-  await page.goto('/')
-  await page.getByTestId('repo-url').first().fill(PY_REPO)
-  await page.getByTestId('submit-repo').first().click()
-  await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}$/)
+  await startRun(page, PY_REPO)
   await expect(page.getByTestId('stepper')).toBeVisible()
   await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 90_000 })
   await expect(page.getByTestId('status-pill').first()).toHaveText(/Ready/)
@@ -101,12 +110,60 @@ test('full run: messy Python repo becomes a verified service', async ({ page }, 
   expect(errors).toEqual([])
 })
 
+test('TypeScript library becomes a service with its endpoints listed', async ({ page }, info) => {
+  const errors = collectErrors(page)
+  await startRun(page, TS_REPO)
+  await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 90_000 })
+  await expect(page.getByTestId('run-mode')).toHaveText(/new HTTP service/)
+  await expect(page.getByTestId('endpoints')).toContainText('/run/applyDiscount')
+  await expect(page.getByTestId('gates')).toContainText('Behaviour preserved')
+  await expect(page.getByTestId('gates')).toContainText('Syntax check')
+  await noHorizontalOverflow(page)
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-typescript.png`, fullPage: true })
+  await page.getByRole('tab', { name: /Changes/ }).click()
+  await expect(page.getByTestId('diff')).toContainText('service/server.mjs')
+  expect(errors).toEqual([])
+})
+
+for (const [name, repo, file] of [['Go', GO_REPO, 'cmd/service/main.go'], ['Java', JAVA_REPO, 'ApiServer.java']]) {
+  test(`${name} repo reaches every gate`, async ({ page }) => {
+    const errors = collectErrors(page)
+    await startRun(page, repo)
+    await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 120_000 })
+    await expect(page.getByText(name, { exact: false }).first()).toBeVisible()
+    await expect(page.getByTestId('gates')).toContainText('Service boots')
+    await expect(page.getByTestId('endpoints')).toContainText('/run/')
+    await noHorizontalOverflow(page)
+    await page.getByRole('tab', { name: /Changes/ }).click()
+    await expect(page.getByTestId('diff')).toContainText(file)
+    expect(errors).toEqual([])
+  })
+}
+
+test('mixed repo gets one adapter per folder', async ({ page }, info) => {
+  const errors = collectErrors(page)
+  await startRun(page, MIXED_REPO)
+  await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 120_000 })
+  await expect(page.getByTestId('run-mode')).toHaveText(/2 parts/)
+  const parts = page.getByTestId('parts')
+  await expect(parts).toContainText('api/')
+  await expect(parts).toContainText('web/')
+  const gates = page.getByTestId('gates')
+  await expect(gates).toContainText('api/')
+  await expect(gates).toContainText('web/')
+  await expect(page.getByTestId('endpoints')).toContainText('web/run/initials')
+  await noHorizontalOverflow(page)
+  await page.screenshot({ path: `test-results/screens/${info.project.name}-mixed.png`, fullPage: true })
+  await page.getByRole('tab', { name: /PR text/ }).click()
+  await expect(page.getByText('### Parts')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test('unsupported language gets a readiness report', async ({ page }) => {
-  await page.goto('/')
-  await page.getByTestId('repo-url').first().fill(JS_REPO)
-  await page.getByTestId('submit-repo').first().click()
+  await startRun(page, RUST_REPO)
   await expect(page.getByTestId('run-headline')).toHaveText(/Readiness report/, { timeout: 60_000 })
   await expect(page.getByTestId('status-pill').first()).toHaveText(/Report/)
+  await expect(page.getByTestId('run-mode')).toHaveText(/Readiness report only/)
 })
 
 test('unknown pages show a friendly 404', async ({ page }) => {

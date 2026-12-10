@@ -7,12 +7,14 @@ import { STAGES } from '../lib/format.js'
 import { api } from '../lib/api.js'
 
 const languages = ref([
-  { name: 'Python + Jupyter', status: 'supported' },
-  { name: 'JavaScript / TypeScript', status: 'next' },
-  { name: 'Go', status: 'planned' },
-  { name: 'Java / Kotlin', status: 'planned' },
-  { name: 'Rust, Ruby, PHP, C#', status: 'later' },
+  { name: 'Python + Jupyter', status: 'stable', detail: 'FastAPI service, pytest' },
+  { name: 'JavaScript / TypeScript', status: 'beta', detail: 'node:http service, node:test' },
+  { name: 'Go', status: 'beta', detail: 'net/http service, go test' },
+  { name: 'Java', status: 'beta', detail: 'JDK HttpServer, JUnit 5, Maven' },
+  { name: 'Mixed repos', status: 'beta', detail: 'one adapter per folder, docker compose' },
+  { name: 'Kotlin, Rust, Ruby, PHP, C#', status: 'report', detail: 'readiness report as a Draft PR' },
 ])
+const STATUS_TONE = { stable: 'text-green', beta: 'text-blue', report: 'text-ink-2' }
 onMounted(async () => {
   try { languages.value = (await api.meta()).languages } catch { /* keep defaults */ }
 })
@@ -32,7 +34,7 @@ const scorecard = [
   ['Avg. complexity', '1.3', '1.2'],
 ]
 const safety = [
-  { title: 'Sandboxed execution', body: 'Your code runs in a throwaway container with no network during tests and boot checks. Package installs may reach PyPI only.' },
+  { title: 'Sandboxed execution', body: 'Your code runs in a throwaway container with no network during tests and boot checks. Package installs may reach the package registry only.' },
   { title: 'Secrets never leave', body: 'Keys are masked before any log or AI prompt, moved to environment variables, and listed in the PR so you can rotate them.' },
   { title: 'Tests are frozen', body: 'Once tests are generated, the repair loop may only edit source files. Skipped tests and assert-free tests fail a gate.' },
   { title: 'You always merge', body: 'Repo2Prod opens a branch and a pull request. It never pushes to your default branch.' },
@@ -41,7 +43,7 @@ const faqs = [
   { q: 'What does “production-ready” mean here?', a: 'Your logic lives in importable modules, configuration comes from environment variables, there is an HTTP API with a health check, a pinned dependency list, a Dockerfile, a CI workflow, tests with coverage and a README. Every one of those is checked by a gate before the PR is marked ready.' },
   { q: 'How do you know the refactor did not break anything?', a: 'Before changing a line, Repo2Prod runs your original functions on sample inputs and records the outputs. Those become golden tests. If the new code returns anything different, the behaviour gate fails and you get a draft PR instead.' },
   { q: 'Does it need an AI key?', a: 'No. Analysis, extraction, packaging, testing and the gates are deterministic. When an Anthropic key is configured, a coding agent also attempts to repair failing gates, inside the same budget.' },
-  { q: 'What if my repo is not Python?', a: 'You still get a readiness report: secrets found, a suggested container base and a checklist. JavaScript and TypeScript are next on the roadmap.' },
+  { q: 'Which languages work?', a: 'Python and Jupyter, JavaScript and TypeScript, Go and Java get the full treatment: golden tests, an HTTP service built on the standard library, a Dockerfile and CI. A repo with several languages gets one adapter per folder and a docker-compose file. Anything else gets a readiness report: what the repo has, secrets found, a starter Dockerfile and a checklist.' },
   { q: 'Where does my code go?', a: 'It is cloned into a temporary workspace, processed in a sandbox and deleted when the run ends. Only the diff, logs and scorecard are kept, for 30 days.' },
 ]
 </script>
@@ -52,7 +54,7 @@ const faqs = [
     <section id="try" class="wrap pt-10 pb-16 sm:pt-16 lg:pt-20">
       <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div>
-          <p class="kicker mb-5">Open beta · Python + Jupyter</p>
+          <p class="kicker mb-5">Open beta · Python, JS/TS, Go, Java</p>
           <h1 class="display text-[clamp(2.7rem,8.2vw,5.6rem)]">
             Messy prototype in.<br />
             <span class="text-red">Tested service</span> out.
@@ -122,8 +124,9 @@ POST /run/score {"values": [1, 2, 3]}  <span class="text-green">→ 3.4641</span
     <!-- Scorecard -->
     <section id="scorecard" class="wrap py-16">
       <SectionHead num="03" kicker="Scorecard" title="Every PR carries a before and after you can check.">
-        Measured, not estimated: coverage from pytest-cov, complexity from radon, lint from ruff,
-        secrets from the scanner, behaviour from the golden tests. This one is from our test repo.
+        Measured, not estimated: coverage from each language's own test runner, complexity from
+        radon and lizard, secrets from the scanner, behaviour from the golden tests. This one is
+        from our Python test repo.
       </SectionHead>
       <div class="card max-w-2xl overflow-hidden">
         <div class="grid grid-cols-[1fr_auto_auto] gap-x-6 border-b border-rule px-5 py-3 mono text-xs uppercase tracking-wider text-ink-2">
@@ -151,13 +154,17 @@ POST /run/score {"values": [1, 2, 3]}  <span class="text-green">→ 3.4641</span
     <!-- Languages -->
     <section id="languages" class="wrap py-16">
       <SectionHead num="05" kicker="Languages" title="One core, one adapter per language.">
-        Each language ships only after its adapter passes its own benchmark. Until then, those
-        repos get a readiness report instead of an error.
+        Each adapter knows one language and ships behind its own gates. Repos with several
+        languages get one adapter per folder; languages still on the roadmap get a readiness
+        report instead of an error.
       </SectionHead>
       <ul class="card max-w-2xl divide-y divide-rule/60">
         <li v-for="l in languages" :key="l.name" class="flex items-center justify-between gap-4 px-5 py-3.5">
-          <span>{{ l.name }}</span>
-          <span class="pill" :class="l.status === 'supported' ? 'text-green' : l.status === 'next' ? 'text-blue' : 'text-ink-2'">{{ l.status }}</span>
+          <span class="min-w-0">
+            <span class="block">{{ l.name }}</span>
+            <span v-if="l.detail" class="mono block text-xs text-ink-2">{{ l.detail }}</span>
+          </span>
+          <span class="pill shrink-0" :class="STATUS_TONE[l.status] || 'text-ink-2'">{{ l.status }}</span>
         </li>
       </ul>
     </section>

@@ -9,7 +9,7 @@ import DiffViewer from '../components/DiffViewer.vue'
 import StatusPill from '../components/StatusPill.vue'
 import { api, apiUrl, download, getToken } from '../lib/api.js'
 import { streamEvents } from '../lib/sse.js'
-import { TERMINAL, duration } from '../lib/format.js'
+import { MODE_LABELS, TERMINAL, duration } from '../lib/format.js'
 
 const props = defineProps({ id: String })
 const router = useRouter()
@@ -27,6 +27,14 @@ const status = computed(() => job.value?.status)
 const finished = computed(() => TERMINAL.includes(status.value))
 const reached = computed(() => [...new Set(events.value.filter((e) => e.kind === 'stage').map((e) => e.stage))])
 const gates = computed(() => (finished.value && job.value?.gates?.length ? job.value.gates : latestGates()))
+const parts = computed(() => job.value?.report?.parts || [])
+const endpoints = computed(() => job.value?.report?.endpoints || [])
+const showAllEndpoints = ref(false)
+const visibleEndpoints = computed(() => (showAllEndpoints.value ? endpoints.value : endpoints.value.slice(0, 8)))
+const modeLabel = computed(() => {
+  if (parts.value.length) return `${parts.value.length} parts, one adapter each`
+  return MODE_LABELS[job.value?.report?.mode] || ''
+})
 const badgeUrl = computed(() => `${location.origin}${apiUrl(`/badge/${props.id}.svg`)}`)
 
 function latestGates() {
@@ -118,11 +126,12 @@ const headline = computed(() => {
           <span class="mono text-xs text-ink-2">{{ duration(job.started_at || job.created_at, job.finished_at) }}</span>
         </div>
         <h1 class="display mt-3 text-[clamp(2rem,6vw,3.6rem)] break-words" data-testid="run-headline">{{ headline }}</h1>
-        <p class="mono mt-3 text-sm text-ink-2 break-all">
-          <a :href="job.repo_url.replace(/\.git$/, '')" target="_blank" rel="noopener noreferrer" class="hover:text-ink underline decoration-rule underline-offset-4">{{ job.repo_full_name }}</a>
+        <p class="mono mt-3 text-sm text-ink-2 break-words">
+          <a :href="job.repo_url.replace(/\.git$/, '')" target="_blank" rel="noopener noreferrer" class="break-all hover:text-ink underline decoration-rule underline-offset-4">{{ job.repo_full_name }}</a>
           <span v-if="job.commit_sha"> @ {{ job.commit_sha.slice(0, 7) }}</span>
           <span v-if="job.language"> · {{ job.language }}</span>
         </p>
+        <p v-if="finished && modeLabel" class="mt-1 text-sm text-ink-2" data-testid="run-mode">{{ modeLabel }}</p>
         <p v-if="job.error_summary && job.status === 'FAILED'" class="mt-4 rounded-xl border border-red/50 px-4 py-3 text-red" role="alert">{{ job.error_summary }}</p>
         <p v-if="error" class="mt-4 text-red" role="alert">{{ error }}</p>
 
@@ -148,11 +157,38 @@ const headline = computed(() => {
       <Transition name="fade" mode="out-in">
         <div v-if="tab === 'overview' || !finished" key="overview" class="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
           <div class="min-w-0 space-y-6">
+            <div v-if="parts.length" class="card overflow-hidden" data-testid="parts">
+              <p class="kicker px-5 pt-5 pb-3">Parts</p>
+              <ul class="divide-y divide-rule/60 border-t border-rule/60">
+                <li v-for="p in parts" :key="p.part" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+                  <span class="mono font-semibold">{{ p.part }}/</span>
+                  <span class="min-w-0 flex-1 text-ink-2">{{ p.language }}</span>
+                  <span class="mono text-sm">
+                    <span class="text-green">{{ p.gates_passed }} ✓</span>
+                    <span v-if="p.gates_failed" class="ml-2 text-red">{{ p.gates_failed }} ✕</span>
+                    <span v-if="p.endpoints" class="ml-2 text-ink-2">· {{ p.endpoints }} endpoints</span>
+                  </span>
+                </li>
+              </ul>
+            </div>
             <LogConsole :events="events" :live="!finished" />
+            <div v-if="finished && endpoints.length" class="card p-5" data-testid="endpoints">
+              <p class="kicker mb-3">Endpoints</p>
+              <ul class="space-y-2">
+                <li v-for="e in visibleEndpoints" :key="(e.part || '') + e.route" class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <span class="mono text-xs text-blue">POST</span>
+                  <span class="mono min-w-0 break-all text-sm"><span v-if="e.part" class="text-ink-2">{{ e.part }}</span>{{ e.route }}</span>
+                  <span v-if="e.golden" class="ml-auto mono text-xs text-green">{{ e.golden }} golden</span>
+                </li>
+              </ul>
+              <button v-if="endpoints.length > 8" class="btn btn-ghost mt-4 w-full" @click="showAllEndpoints = !showAllEndpoints">
+                {{ showAllEndpoints ? 'Show fewer' : `Show all ${endpoints.length}` }}
+              </button>
+            </div>
             <div v-if="job.report?.excluded?.length" class="card p-5">
               <p class="kicker mb-3">Left for a human</p>
               <ul class="space-y-2 text-sm">
-                <li v-for="x in job.report.excluded" :key="x.name"><span class="mono">{{ x.name }}</span> <span class="text-ink-2">· {{ x.reason }}</span></li>
+                <li v-for="x in job.report.excluded" :key="x.name"><span class="mono break-all">{{ x.name }}</span> <span class="text-ink-2">· {{ x.reason }}</span></li>
               </ul>
             </div>
           </div>

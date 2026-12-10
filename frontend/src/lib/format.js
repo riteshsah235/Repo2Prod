@@ -3,7 +3,7 @@ export const STAGES = [
   { key: 'ANALYZING', label: 'Analyze', blurb: 'Imports, entry points, paths, complexity' },
   { key: 'CHARACTERIZING', label: 'Record', blurb: 'Record what the original code returns' },
   { key: 'REFACTORING', label: 'Refactor', blurb: 'Extract logic, move secrets and paths to config' },
-  { key: 'PACKAGING', label: 'Package', blurb: 'FastAPI service, Dockerfile, CI, deploy file' },
+  { key: 'PACKAGING', label: 'Package', blurb: 'HTTP service, Dockerfile, CI, deploy file' },
   { key: 'TESTING', label: 'Verify', blurb: 'Lint, tests, golden tests, boot check, secrets' },
   { key: 'HEALING', label: 'Heal', blurb: 'Bounded repair loop, tests frozen' },
   { key: 'DOCUMENTING', label: 'Document', blurb: 'README with diagram, quickstart, curl' },
@@ -46,4 +46,23 @@ export function duration(start, end) {
 
 export function isGithubUrl(value) {
   return /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}\/?$/.test(value.trim().replace(/\.git$/, ''))
+}
+
+export const MODE_LABELS = {
+  library: 'Functions wrapped in a new HTTP service',
+  service: 'Existing server, hardened in place',
+  report: 'Readiness report only',
+}
+
+/** Mixed repos prefix gates with their folder ("api/tests", "api · Tests pass"). */
+export function groupGates(gates) {
+  const groups = []
+  for (const g of gates || []) {
+    const part = g.name.includes('/') ? g.name.split('/')[0] : ''
+    let group = groups.find((x) => x.part === part)
+    if (!group) groups.push((group = { part, gates: [] }))
+    const label = part && g.label.startsWith(`${part} · `) ? g.label.slice(part.length + 3) : g.label
+    group.gates.push({ ...g, label })
+  }
+  return groups
 }

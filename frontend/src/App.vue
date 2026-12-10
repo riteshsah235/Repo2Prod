@@ -15,7 +15,7 @@ import TopNav from './components/TopNav.vue'
   <footer class="border-t border-rule mt-24">
     <div class="wrap py-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between text-ink-2 text-sm">
       <p class="mono">REPO2PROD · prototype to production, proven by execution</p>
-      <p class="mono">Python + Jupyter today · more languages coming</p>
+      <p class="mono">Python · JS/TS · Go · Java · more on the way</p>
     </div>
   </footer>
 </template>

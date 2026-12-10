@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseSSE } from '../../src/lib/sse.js'
-import { duration, isGithubUrl, stageIndex, statusMeta, STAGES } from '../../src/lib/format.js'
+import { duration, groupGates, isGithubUrl, stageIndex, statusMeta, STAGES } from '../../src/lib/format.js'
 
 describe('parseSSE', () => {
   it('parses complete events and keeps the partial tail', () => {
@@ -46,5 +46,24 @@ describe('format helpers', () => {
     expect(duration(start, '2026-01-01T00:00:42Z')).toBe('42s')
     expect(duration(start, '2026-01-01T00:02:05Z')).toBe('2m 5s')
     expect(duration(null)).toBe('')
+  })
+})
+
+describe('groupGates', () => {
+  it('keeps single-language gates in one unnamed group', () => {
+    const groups = groupGates([{ name: 'tests', label: 'Tests pass' }, { name: 'boot', label: 'Service boots' }])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].part).toBe('')
+    expect(groups[0].gates.map((g) => g.label)).toEqual(['Tests pass', 'Service boots'])
+  })
+
+  it('splits mixed-repo gates by folder and strips the folder from labels', () => {
+    const groups = groupGates([
+      { name: 'api/pytest', label: 'api · Tests pass' },
+      { name: 'web/tests', label: 'web · Tests pass' },
+      { name: 'api/boot', label: 'api · Service boots' },
+    ])
+    expect(groups.map((g) => g.part)).toEqual(['api', 'web'])
+    expect(groups[0].gates.map((g) => g.label)).toEqual(['Tests pass', 'Service boots'])
   })
 })

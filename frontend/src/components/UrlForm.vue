@@ -63,7 +63,7 @@ async function submit() {
     </div>
     <p id="repo-url-help" class="mt-3 text-sm min-h-5" :class="error ? 'text-red' : 'text-ink-2'" role="status" aria-live="polite">
       <template v-if="error">{{ error }}</template>
-      <template v-else-if="!props.compact">Public GitHub repos · up to 50 MB · Python 3.11+ and Jupyter · free</template>
+      <template v-else-if="!props.compact">Public GitHub repos · up to 50 MB · Python, JS/TS, Go, Java · free</template>
       <template v-else-if="url && valid">Looks good. Press Enter.</template>
     </p>
   </form>
