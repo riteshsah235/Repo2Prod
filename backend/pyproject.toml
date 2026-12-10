@@ -1,0 +1,57 @@
+[project]
+name = "repo2prod"
+version = "0.1.0"
+description = "Turn any messy prototype into a tested, production-ready service in one click."
+readme = "../README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "httpx>=0.28",
+    "radon>=6.0",
+    "ruff>=0.8",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+github-app = ["pyjwt[crypto]>=2.10"]
+llm = ["anthropic>=2.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["tests/fixtures", "app/adapters/python/templates"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S603", "S607", "S404", "S101", "B008", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S311", "E501"]
+# Template modules hold generated-code strings whose lines must stay verbatim.
+"app/adapters/python/generator.py" = ["E501"]
+"app/adapters/python/characterize.py" = ["E501"]
+"app/api/meta.py" = ["E501"]
+"app/security.py" = ["S105"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/migrations/*"]

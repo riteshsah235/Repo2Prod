@@ -1,0 +1,123 @@
+import hashlib
+import hmac
+import json
+
+from app import events
+from app.db import session_scope
+from app.models import Job, JobStatus
+
+
+def _create(client, auth, url="https://github.com/octocat/hello-world", key="key-00000001"):
+    return client.post(
+        "/api/v1/jobs", json={"repo_url": url}, headers={**auth, "Idempotency-Key": key}
+    )
+
+
+def test_health_meta_and_security_headers(client):
+    r = client.get("/api/v1/health")
+    assert r.json()["status"] == "ok"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    meta = client.get("/api/v1/meta").json()
+    assert meta["languages"][0]["status"] == "supported"
+    assert meta["features"]["llm"] is False
+
+
+def test_jobs_require_auth(client):
+    assert client.get("/api/v1/jobs").status_code == 401
+    bad = client.get("/api/v1/jobs", headers={"Authorization": "Bearer r2p_nope"})
+    assert bad.status_code == 401
+
+
+def test_create_job_is_idempotent(client, auth):
+    first = _create(client, auth)
+    assert first.status_code == 201
+    body = first.json()
+    assert body["status"] == "QUEUED" and body["repo_full_name"] == "octocat/hello-world"
+    again = _create(client, auth)
+    assert again.status_code == 200 and again.json()["id"] == body["id"]
+
+
+def test_idempotency_key_is_required(client, auth):
+    r = client.post("/api/v1/jobs", json={"repo_url": "https://github.com/a/b"}, headers=auth)
+    assert r.status_code == 422
+
+
+def test_invalid_urls_are_rejected(client, auth, monkeypatch):
+    monkeypatch.setenv("ALLOW_LOCAL_REPOS", "false")
+    from app import config
+
+    config.get_settings.cache_clear()
+    for url in (
+        "https://gitlab.com/a/b",
+        "http://github.com/a/b",
+        "https://github.com/a/b/../../x",
+        "file:///etc",
+        "https://github.com/a",
+    ):
+        r = _create(client, auth, url=url, key="k-" + hashlib.md5(url.encode()).hexdigest())  # noqa: S324
+        assert r.status_code == 422, url
+
+
+def test_concurrency_limit_and_cancel(client, auth):
+    job_id = _create(client, auth).json()["id"]
+    assert _create(client, auth, key="key-00000002").status_code == 429
+    r = client.post(f"/api/v1/jobs/{job_id}/cancel", headers=auth)
+    assert r.json()["status"] == "CANCELLED"
+    assert client.post(f"/api/v1/jobs/{job_id}/cancel", headers=auth).status_code == 409
+    rerun = client.post(f"/api/v1/jobs/{job_id}/rerun", headers=auth)
+    assert rerun.status_code == 201 and rerun.json()["rerun_of"] == job_id
+
+
+def test_users_cannot_see_each_others_jobs(client, auth):
+    job_id = _create(client, auth).json()["id"]
+    other = {"Authorization": "Bearer " + client.post("/api/v1/auth/guest").json()["token"]}
+    assert client.get(f"/api/v1/jobs/{job_id}", headers=other).status_code == 404
+    assert client.get("/api/v1/jobs", headers=other).json() == []
+    assert len(client.get("/api/v1/jobs", headers=auth).json()) == 1
+
+
+def test_sse_replays_after_last_event_id(client, auth):
+    job_id = _create(client, auth).json()["id"]
+    for i in range(3):
+        events.emit(job_id, "CLONING", f"line {i}")
+    with session_scope() as s:
+        s.get(Job, job_id).status = JobStatus.COMPLETED
+    events.emit(job_id, "COMPLETED", "done", kind="done")
+    headers = {**auth, "Last-Event-ID": "2"}
+    with client.stream("GET", f"/api/v1/jobs/{job_id}/events", headers=headers) as resp:
+        text = "".join(resp.iter_text())
+    ids = [int(line[4:]) for line in text.splitlines() if line.startswith("id: ")]
+    assert ids == [3, 4, 5]
+    assert "event: end" in text
+
+
+def test_guest_signup_rate_limit(client):
+    codes = [client.post("/api/v1/auth/guest").status_code for _ in range(25)]
+    assert 429 in codes
+
+
+def test_webhook_requires_valid_signature(client, monkeypatch):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "s3cret")
+    from app import config
+
+    config.get_settings.cache_clear()
+    body = json.dumps({"action": "created"}).encode()
+    sig = "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    ok = client.post(
+        "/api/v1/webhooks/github",
+        content=body,
+        headers={"X-GitHub-Event": "installation", "X-Hub-Signature-256": sig},
+    )
+    assert ok.json() == {"acknowledged": True, "handled": True}
+    bad = client.post(
+        "/api/v1/webhooks/github",
+        content=body,
+        headers={"X-GitHub-Event": "installation", "X-Hub-Signature-256": "sha256=00"},
+    )
+    assert bad.status_code == 401
+
+
+def test_badge_is_public_svg(client, auth):
+    job_id = _create(client, auth).json()["id"]
+    r = client.get(f"/api/v1/badge/{job_id}.svg")
+    assert r.headers["content-type"].startswith("image/svg+xml") and b"repo2prod" in r.content
