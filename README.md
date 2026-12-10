@@ -4,17 +4,17 @@
 
 **Messy prototype in. Tested service out.**
 
-Paste a GitHub URL. Repo2Prod turns a hackathon notebook or script into a tested,
-containerized FastAPI service, and proves the refactor did not change what the code does.
+Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
+tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.1.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.2.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
-![Languages](https://img.shields.io/badge/languages-Python%20%2B%20Jupyter-0a7a52)
+![Languages](https://img.shields.io/badge/languages-Python%20%C2%B7%20JS%2FTS%20%C2%B7%20Go%20%C2%B7%20Java-0a7a52)
 ![Hosting](https://img.shields.io/badge/hosting-%240%20free%20tier-0a7a52)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
-[How it works](#how-it-works) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model)
+[How it works](#how-it-works) · [Languages](#language-support) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model)
 
 <img src="docs/home-desktop.png" alt="Repo2Prod home page" width="760">
 
@@ -26,14 +26,17 @@ click. It moves the logic into importable modules, moves secrets and paths into 
 everything in an API with a Dockerfile, CI and a free deploy file, and only calls the result
 ready when hard checks pass.
 
-Python and Jupyter are supported today, with more languages coming.
+Python and Jupyter are supported today, with JavaScript / TypeScript, Go and Java in beta.
+Repositories that mix languages get one adapter per part, and other languages get a readiness
+report instead of an error.
 
 ## Overview
 
 Repo2Prod is a job pipeline with a web UI. A run clones the repository into a sandbox,
 analyzes it, **records what the original code returns**, refactors it, generates a service and
-tests, and then runs a fixed set of quality gates. Deterministic tools (AST analysis, ruff,
-radon, pytest, a secret scanner) do the work. An LLM is optional and is only used to repair
+tests, and then runs a fixed set of quality gates. Deterministic tools do the work: each
+language's own parser, formatter, linter and test runner, plus a shared secret scanner and
+complexity meter. An LLM is optional and is only used to repair
 failing code and to polish README prose. It never decides whether the result is ready: the
 gates do.
 
@@ -43,7 +46,7 @@ Every run ends in one of three outcomes:
 | --- | --- | --- |
 | **Ready** | Every gate passed | A ready-to-merge pull request, patch and zip |
 | **Draft** | A gate still fails after healing, or a budget ran out | A draft PR with diagnostics on what is left for a human |
-| **Report** | The language has no adapter yet | A readiness report instead of an error |
+| **Report** | The language has no adapter yet | A draft PR with a readiness report and a starter Dockerfile |
 
 ## Screenshots
 
@@ -52,13 +55,16 @@ Every run ends in one of three outcomes:
 | <img src="docs/run-desktop.png" alt="A finished run with every gate passed" width="520"> | <img src="docs/run-phone.png" alt="The same run on a phone" width="190"> |
 | <img src="docs/home-desktop-dark.png" alt="Home page in dark mode" width="520"> | <img src="docs/home-phone.png" alt="Home page on a phone" width="190"> |
 
-Captured from a local run on the bundled demo repository. Light and dark themes follow the
+Captured from a local run on the bundled mixed-language demo (a Python API and a TypeScript
+library in one repository). Light and dark themes follow the
 system setting and can be switched from the top bar.
 
 ## Features
 
 ### Hardening pipeline
 
+- One language-agnostic core with a pluggable adapter per language (see
+  [Language support](#language-support))
 - Notebook support: `.ipynb` cells are converted to source, with shell and magic lines
   neutralized
 - Safe extraction of side-effect-free functions and constants into `src/` modules, so code
@@ -72,20 +78,40 @@ system setting and can be switched from the top bar.
 - Dependency resolution matched to the repository's era (`uv --exclude-newer`), binary
   wheels first
 
+### Beyond Python
+
+- **JavaScript / TypeScript:** pure exported functions are wrapped in a dependency-free
+  `node:http` service; TypeScript runs through Node's built-in type stripping, tests use
+  `node:test` with built-in coverage, and `tsc` type-checks when the repo has a `tsconfig.json`
+- **Go:** exported functions are found with `go/ast` and served from `cmd/service` with
+  `net/http`; gates run `gofmt`, `go vet`, `go build` and `go test` with coverage, and the
+  Dockerfile ships a static binary on distroless
+- **Java:** public static methods are found by reflection and served by the JDK's built-in
+  `HttpServer`; plain `.java` files get a standard Maven layout and `pom.xml`, tests use
+  JUnit 5 with JaCoCo coverage
+- **Existing servers are kept:** Express, Fastify, Koa, `net/http` and similar apps keep their
+  own routes; Repo2Prod reads the port and secrets from the environment, adds `/health` where
+  it can, and boot-checks the real server
+- **Mixed repositories:** a repo with, for example, `api/` in Python and `web/` in
+  TypeScript is split into parts, each hardened by its own adapter, with one CI workflow per
+  part, a root `render.yaml`, a `docker-compose.yml` and gates grouped by part
+- **Everything else:** Kotlin, Rust, Ruby, PHP and C# get a readiness report: what the repo
+  already has, what is missing and a starter Dockerfile, delivered as a draft PR
+
 ### Proof, not promises
 
 - **Golden tests**: the original functions are run in the sandbox first and their outputs
-  are recorded, then the refactored code must reproduce them exactly
+  are recorded, then the refactored code must reproduce them exactly, in every language
 - **Frozen tests**: once generated, tests are hashed. The repair loop may only edit source
   files, and skipped or assert-free tests fail a gate
-- **Before and after scorecard** measured by tools: coverage (pytest-cov), complexity and
-  maintainability (radon), lint errors (ruff), secrets found, paths fixed, tests and
-  endpoints generated
-- **Boot check**: the generated service is started with uvicorn and called over HTTP
+- **Before and after scorecard** measured by tools: coverage (pytest-cov, `node --test`,
+  `go test`, JaCoCo), complexity (radon for Python, lizard for the rest), lint errors, secrets
+  found, paths fixed, tests and endpoints generated
+- **Boot check**: the generated or existing service is started and called over HTTP
 
 ### Web app
 
-- Live run view: nine-stage stepper, streaming log with a warnings filter, gate list,
+- Live run view: nine-stage stepper, detected language and mode, parts and endpoints, streaming log with a warnings filter, gate list,
   scorecard, file-by-file diff viewer, PR text, downloads and a status badge
 - Resumable live updates over Server-Sent Events: a dropped connection picks up exactly where
   it left off
@@ -97,7 +123,9 @@ system setting and can be switched from the top bar.
 - One container runs the API, the UI and the job worker, which fits a single free web service
 - Postgres is the database, the job queue and the event log. No Redis or Celery to run
 - Idempotent job creation, per-user daily and concurrent limits, rate-limited sign-ups
-- Pluggable language adapters behind one interface, each gated by its own benchmark
+- Pluggable language adapters behind one interface, sharing one service kit for golden
+  tests, boot checks, secrets, Dockerfile, CI and docs
+- Shared, per-worker caches for uv, npm, Go modules and Maven, so repeat runs stay fast
 
 ## How it works
 
@@ -111,34 +139,42 @@ flowchart LR
 | # | Stage | Job state | What happens |
 | --- | --- | --- | --- |
 | 1 | Clone | `CLONING` | Shallow clone, size and file caps, symlinks removed, secret scan |
-| 2 | Analyze | `ANALYZING` | Language census, adapter choice, imports, entry points, hardcoded paths, complexity |
+| 2 | Analyze | `ANALYZING` | Language census, adapter choice (or a split into parts), imports, entry points, hardcoded paths, complexity |
 | 3 | Record | `CHARACTERIZING` | Runs the original functions in the sandbox and records their outputs as golden cases |
-| 4 | Refactor | `REFACTORING` | Extracts logic into `src/`, rewrites paths and secrets to `settings` |
-| 5 | Package | `PACKAGING` | FastAPI app, schemas, tests, Dockerfile, deploy file, CI, `AGENTS.md` |
+| 4 | Refactor | `REFACTORING` | Extracts logic into modules, rewrites paths and secrets to configuration |
+| 5 | Package | `PACKAGING` | HTTP service, tests, Dockerfile, deploy file, CI, `AGENTS.md` |
 | 6 | Verify | `TESTING` | Installs dependencies and runs every gate below |
 | 7 | Heal | `HEALING` | Bounded repair loop (max 3). Deterministic fixes first, then Claude if a key is set |
 | 8 | Document | `DOCUMENTING` | README with a Mermaid diagram, quickstart and curl examples |
 | 9 | Publish | `PUBLISHING` | Branch and pull request (Ready or Draft), redacted patch and zip |
 
-For a language without an adapter, the same stages run with the readiness-report adapter,
-which skips the code changes and writes `REPO2PROD_REPORT.md` instead.
+For a mixed repository, each stage runs once per part, and log lines and gates are
+prefixed with the part's folder. For a language without an adapter, the same stages run with
+the readiness-report adapter, which skips the code changes and writes `REPO2PROD_REPORT.md`
+instead.
 
 ### Quality gates
 
 A run is **Ready** only when every gate passes. Gates that cannot run on a worker (for
-example Docker without a daemon) are marked skipped, never silently passed.
+example Docker without a daemon) are marked skipped, never silently passed. Five gates are the
+same for every language:
 
 | Gate | Check |
 | --- | --- |
-| Lint (ruff) | No syntax or undefined-name errors (`E9`, `F`) |
-| Formatting (ruff) | Code is formatted |
-| Tests frozen, no skips | Generated tests unchanged since creation, every test asserts, no skip or xfail |
-| Tests pass | pytest passes, with coverage and a JUnit report |
+| Tests frozen, no skips | Generated tests unchanged since creation, every test asserts, nothing skipped |
 | Behaviour preserved | Every recorded golden output is reproduced |
-| Service boots | `GET /health` and a sample `POST` succeed against the running service |
+| Service boots | `GET /health` and a sample request succeed against the running service |
 | No secrets in code | Secret rescan of the output is clean |
-| Type check (ty) | Runs when `ty` is installed |
 | Docker image builds | Runs when a Docker daemon is available |
+
+Each adapter adds its own toolchain's checks:
+
+| Language | Language gates |
+| --- | --- |
+| Python + Jupyter | Lint (ruff `E9`, `F`), formatting (ruff), pytest with coverage, type check (ty, when installed) |
+| JavaScript / TypeScript | Syntax (`node --check`), type check (`tsc`, when configured), `node --test` with coverage, existing `npm test` |
+| Go | Formatting (`gofmt`), `go vet`, `go build`, `go test` with coverage |
+| Java | Compiles (`mvn compile`, or Gradle), JUnit 5 tests with JaCoCo coverage |
 
 ### Job states
 
@@ -176,15 +212,24 @@ is marked failed by the reaper, so nothing stays "running" forever.
 
 ### Language support
 
-| Language | Status | Today |
-| --- | --- | --- |
-| Python + Jupyter | **Supported** | Python 3.11+ code, `.py` and `.ipynb` |
-| JavaScript / TypeScript | Next | Readiness report |
-| Go | Planned | Readiness report |
-| Java / Kotlin | Planned | Readiness report |
-| Rust, Ruby, PHP, C# | Later | Readiness report |
+| Language | Status | Generated service | Tests |
+| --- | --- | --- | --- |
+| Python + Jupyter | **Stable** | FastAPI, typed schemas | pytest + pytest-cov |
+| JavaScript / TypeScript | **Beta** | `node:http`, no dependencies (Node 22.18+) | `node:test`, built-in coverage |
+| Go | **Beta** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
+| Java | **Beta** | JDK `HttpServer` (Java 21) | JUnit 5 + JaCoCo, Maven |
+| Mixed repositories | **Beta** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
+| Kotlin, Rust, Ruby, PHP, C# | Report | Readiness report and starter Dockerfile | Not generated |
 
-A language ships only after its adapter passes its own benchmark of real repositories.
+Every adapter works in one of two modes, shown on the run page:
+
+- **Library mode** wraps pure functions in a small service: `POST /run/<function>` with a
+  JSON object of arguments returns `{"result": ...}`, and `GET /health` reports status.
+- **Service mode** keeps an existing server as it is and makes it deployable: the port and
+  secrets come from the environment, and the boot check calls the real app.
+
+Beta adapters pass the bundled demo repositories end to end; a language moves to stable once
+its adapter passes its own benchmark of real repositories.
 
 ## Tech stack
 
@@ -194,7 +239,8 @@ A language ships only after its adapter passes its own benchmark of real reposit
 | Data | SQLAlchemy 2.0, Alembic, Postgres (Neon) in production, SQLite locally |
 | Queue | Postgres `SELECT ... FOR UPDATE SKIP LOCKED`, heartbeats, reaper |
 | Live updates | Server-Sent Events with `Last-Event-ID` replay |
-| Analysis | Python `ast`, radon, ruff, pytest + pytest-cov, uv |
+| Analysis | Python `ast`, radon, ruff, pytest + pytest-cov, uv, lizard (complexity for other languages) |
+| Language toolchains | Node.js 22, Go 1.24, Java 21 + Maven, each used only by its adapter |
 | Sandbox | Subprocess with rlimits and an unprivileged user, or Docker with `--network none` |
 | LLM (optional) | Anthropic SDK: Claude Opus 5.5 for healing, Claude Haiku 5.5 for prose |
 | GitHub | GitHub App (installation tokens) or a personal access token |
@@ -211,8 +257,13 @@ Repo2Prod/
 │   │   ├── api/              # REST + SSE routes under /api/v1
 │   │   ├── adapters/         # One adapter per language
 │   │   │   ├── base.py       #   adapter interface, language census, registry
-│   │   │   ├── generic.py    #   readiness report for unsupported languages
-│   │   │   └── python/       #   analyzer, extractor, golden recorder, generator, env
+│   │   │   ├── common/       #   shared service kit: golden tests, boot check, routes, docs
+│   │   │   ├── python/       #   analyzer, extractor, golden recorder, generator, env
+│   │   │   ├── javascript/   #   JS/TS introspection, node:http service, node:test
+│   │   │   ├── go/           #   go/ast introspection, net/http service, go test
+│   │   │   ├── java/         #   reflection harness, HttpServer service, JUnit 5, Maven
+│   │   │   ├── mixed.py      #   splits multi-language repos into parts
+│   │   │   └── generic.py    #   readiness report for unsupported languages
 │   │   ├── analyzers/        # Secret scanner with masking
 │   │   ├── integrations/     # GitHub App / token client
 │   │   ├── pipeline/         # State machine, workspace, publisher, optional LLM
@@ -360,7 +411,8 @@ A final `event: end` closes the stream. Reconnect with `Last-Event-ID` to resume
 
 ## Getting started
 
-**Prerequisites:** Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+ and git.
+**Prerequisites:** Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+ and git. To
+harden Go or Java repositories locally, also install Go 1.24+ or Java 21 with Maven.
 
 ```bash
 git clone https://github.com/riteshsah235/Repo2Prod.git
@@ -374,9 +426,14 @@ make web              # UI on http://localhost:5173
 Try it without GitHub by generating the demo repositories and allowing local paths:
 
 ```bash
-make demo                          # prints the paths of two demo repos
+make demo                          # prints the paths of seven demo repos
 ALLOW_LOCAL_REPOS=true make api    # then paste a printed path into the form
 ```
+
+The demos cover a Python notebook project (`hackathon-sentiment`), a TypeScript library
+(`shop-pricing-ts`), a Node server (`notes-api-node`), a Go package (`textkit-go`), plain Java
+files (`geometry-java`), a Python + TypeScript repository (`mixed-stack`) and a Rust CLI that
+gets a readiness report (`rust-cli`).
 
 For a production-like stack with Postgres and a separate worker, run
 `docker compose up --build` and open `http://localhost:8000`.
@@ -398,13 +455,13 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue and sandbox, API, and full pipeline runs (Ready, Report, oversized repo) |
-| Frontend unit | `make test-frontend` | SSE parser, URL validation, status and duration helpers |
-| End to end | `make e2e` | A real run through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live run to "Every gate passed", diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
+| Backend (47 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue and sandbox, API, and full pipeline runs to Ready for Python, a TypeScript library, a Node server, Go, plain Java and a mixed repo, plus Report for Rust and an oversized repo |
+| Frontend unit (8 tests) | `make test-frontend` | SSE parser, URL validation, status, duration and gate-grouping helpers |
+| End to end (45 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
 
 `make e2e` expects the API on `:8000` (with `ALLOW_LOCAL_REPOS=true` and the demo repos) and
-`npm run preview` on `:4173`. Set `CHROME_PATH` to use an installed Chrome. CI runs all three
-suites on every push and pull request.
+`npm run preview` on `:4173`. Set `CHROME_PATH` to use an installed Chrome. CI installs Node,
+Go and Java and runs all three suites on every push and pull request.
 
 ## Deployment
 
@@ -466,7 +523,11 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 - The local sandbox does not block network access. For public traffic at scale, use the
   Docker backend or a microVM provider.
-- Only Python and Jupyter are hardened today; other languages get a readiness report.
+- JavaScript / TypeScript, Go and Java are in beta: library mode covers functions that take
+  and return JSON-friendly values, and Gradle projects are supported on a best-effort basis.
+- Kotlin, Rust, Ruby, PHP and C# get a readiness report, not code changes.
+- Mixed repositories are split by top-level folder; a language nested deeper inside another
+  part is treated as part of it.
 - Code that reads files, calls the network or depends on global state is left in place and
   listed under "Left for a human" instead of being extracted.
 - Golden tests are skipped for outputs that contain a path or secret that was intentionally
@@ -475,7 +536,8 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 ## Roadmap
 
-- JavaScript / TypeScript adapter, then Go and Java / Kotlin
+- Move JavaScript / TypeScript, Go and Java from beta to stable with real-repository benchmarks
+- Kotlin adapter, then Rust, Ruby, PHP and C#
 - MicroVM sandbox for public traffic
 - Sign in with GitHub and one-click app install
 - A benchmark of 50 real student repositories per language
@@ -485,6 +547,7 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 | Version | Highlights |
 | --- | --- |
+| v0.2.0 | Multi-language: shared service kit, JavaScript / TypeScript, Go and Java adapters (beta), mixed-repository support with one adapter per part, readiness reports with a starter Dockerfile, grouped gates and parts on the run page |
 | v0.1.0 | First release: nine-stage pipeline, Python + Jupyter adapter, golden tests and quality gates, live web UI, single-container free deploy |
 
 ---
