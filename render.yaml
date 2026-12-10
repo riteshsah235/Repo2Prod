@@ -1,0 +1,27 @@
+# Render Blueprint: one free web service runs the API, the UI and the job worker.
+# Point DATABASE_URL at a free Neon Postgres database (Render's free disk is ephemeral).
+services:
+  - type: web
+    name: repo2prod
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: FREE_DAILY_RUNS
+        value: "10"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY
+        sync: false
+      - key: GITHUB_WEBHOOK_SECRET
+        sync: false

@@ -1,0 +1,52 @@
+# Production-like local stack: Postgres + API (serves the built UI) + a separate worker.
+#   docker compose up --build   ->  http://localhost:8000
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: repo2prod
+      POSTGRES_PASSWORD: repo2prod
+      POSTGRES_DB: repo2prod
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repo2prod"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    command: ["api"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://repo2prod:repo2prod@db:5432/repo2prod
+      EMBEDDED_WORKER: "false"
+      CORS_ORIGINS: http://localhost:8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://repo2prod:repo2prod@db:5432/repo2prod
+    volumes:
+      - data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  data:

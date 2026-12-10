@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen --group dev --all-extras
+      - run: uv run ruff check app tests migrations scripts
+      - run: uv run ruff format --check app tests migrations scripts
+      - run: uv run alembic upgrade head
+        env:
+          DATABASE_URL: sqlite:///./ci-migrations.db
+      - run: uv run pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: |
+          (cd backend && uv sync --frozen)
+          (cd frontend && npm ci && npx playwright install --with-deps chromium && npm run build)
+      - name: Create demo repos
+        working-directory: backend
+        run: uv run python scripts/make_demo_repos.py /tmp/demo-repos
+      - name: Start API and UI
+        env:
+          ALLOW_LOCAL_REPOS: "true"
+          DATABASE_URL: sqlite:////tmp/r2p-e2e.db
+          DATA_DIR: /tmp/r2p-e2e
+          GUEST_SIGNUPS_PER_HOUR: "1000"
+          FREE_DAILY_RUNS: "1000"
+        run: |
+          (cd backend && nohup uv run uvicorn app.main:app --port 8000 > /tmp/api.log 2>&1 &)
+          (cd frontend && nohup npx vite preview --port 4173 > /tmp/web.log 2>&1 &)
+          for i in $(seq 30); do curl -sf localhost:8000/api/v1/health && curl -sf localhost:4173 >/dev/null && break; sleep 1; done
+      - name: Playwright (phone, tablet, laptop, desktop)
+        working-directory: frontend
+        run: npx playwright test
+      - if: failure()
+        run: tail -100 /tmp/api.log
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-screens
+          path: frontend/test-results
+          if-no-files-found: ignore
