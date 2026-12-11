@@ -7,10 +7,10 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.2.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.3.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
-![Languages](https://img.shields.io/badge/languages-Python%20%C2%B7%20JS%2FTS%20%C2%B7%20Go%20%C2%B7%20Java-0a7a52)
+![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
 ![Hosting](https://img.shields.io/badge/hosting-%240%20free%20tier-0a7a52)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
@@ -26,9 +26,12 @@ click. It moves the logic into importable modules, moves secrets and paths into 
 everything in an API with a Dockerfile, CI and a free deploy file, and only calls the result
 ready when hard checks pass.
 
-Python and Jupyter are supported today, with JavaScript / TypeScript, Go and Java in beta.
-Repositories that mix languages get one adapter per part, and other languages get a readiness
-report instead of an error.
+Every repository gets a useful result. Python and Jupyter are stable; JavaScript / TypeScript,
+Go, Java, Rust, Ruby and PHP get the full treatment in beta; C#, Kotlin, Scala, Swift, Elixir,
+Dart and C/C++ are built, tested, booted and containerised with their own toolchain. Static
+sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
+languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
+readiness report instead of an error.
 
 ## Overview
 
@@ -46,7 +49,7 @@ Every run ends in one of three outcomes:
 | --- | --- | --- |
 | **Ready** | Every gate passed | A ready-to-merge pull request, patch and zip |
 | **Draft** | A gate still fails after healing, or a budget ran out | A draft PR with diagnostics on what is left for a human |
-| **Report** | The language has no adapter yet | A draft PR with a readiness report and a starter Dockerfile |
+| **Report** | The language has no adapter yet (Haskell, Julia, Zig, ...) | A draft PR with a starter Dockerfile, CI and a readiness report |
 
 ## Screenshots
 
@@ -55,8 +58,8 @@ Every run ends in one of three outcomes:
 | <img src="docs/run-desktop.png" alt="A finished run with every gate passed" width="520"> | <img src="docs/run-phone.png" alt="The same run on a phone" width="190"> |
 | <img src="docs/home-desktop-dark.png" alt="Home page in dark mode" width="520"> | <img src="docs/home-phone.png" alt="Home page on a phone" width="190"> |
 
-Captured from a local run on the bundled mixed-language demo (a Python API and a TypeScript
-library in one repository). Light and dark themes follow the
+Captured from a local run on the bundled Rust demo (`stats-rust`, a library crate with a
+committed key). Light and dark themes follow the
 system setting and can be switched from the top bar.
 
 ## Features
@@ -78,7 +81,7 @@ system setting and can be switched from the top bar.
 - Dependency resolution matched to the repository's era (`uv --exclude-newer`), binary
   wheels first
 
-### Beyond Python
+### Every language
 
 - **JavaScript / TypeScript:** pure exported functions are wrapped in a dependency-free
   `node:http` service; TypeScript runs through Node's built-in type stripping, tests use
@@ -95,8 +98,33 @@ system setting and can be switched from the top bar.
 - **Mixed repositories:** a repo with, for example, `api/` in Python and `web/` in
   TypeScript is split into parts, each hardened by its own adapter, with one CI workflow per
   part, a root `render.yaml`, a `docker-compose.yml` and gates grouped by part
-- **Everything else:** Kotlin, Rust, Ruby, PHP and C# get a readiness report: what the repo
-  already has, what is missing and a starter Dockerfile, delivered as a draft PR
+- **Rust:** public functions of a library crate (and its `pub mod` files) are recorded by a
+  generated example binary, checked by golden integration tests and served by a
+  standard-library HTTP service in `src/bin/repo2prod-service.rs`; gates run `cargo fmt`,
+  `cargo build` and `cargo test`, and the image is a release binary on distroless
+- **Ruby:** top-level methods and module methods are loaded and recorded (types from YARD
+  `@param` tags or Sorbet `sig`s, otherwise from parameter names), tested with minitest and
+  served by a `socket` + `json` service; Rails, Rack and Sinatra apps are kept and boot-checked
+- **PHP:** functions are found with reflection (scalar types and `int[]`-style docblocks),
+  tested by a dependency-free runner and served by a JSON front controller; Laravel, Symfony,
+  Slim, WordPress and plain PHP pages are kept and served by FrankenPHP on `$PORT`
+- **C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++:** each project is built, its own tests are
+  run and an existing server is boot-checked with the language's toolchain (`dotnet`, Gradle or
+  Maven, sbt, SwiftPM, mix, `dart`, CMake or make). Each gets a multi-stage, non-root Dockerfile
+  in the ecosystem's usual shape (ASP.NET, Spring Boot jar, `installDist`, mix release, Vapor,
+  AOT Dart on `scratch`, static C++), a CI workflow with the official setup action and `$PORT`
+  wiring. Plain C/C++ sources get a generated `CMakeLists.txt`
+- **When the worker lacks a toolchain:** everything is still generated, the Docker image build
+  verifies it where Docker is available, and otherwise the PR opens as a draft whose CI builds
+  and tests it
+- **Static sites:** an `index.html` at the root or in `public/`, `site/`, `docs/` or `dist/`
+  is served by unprivileged nginx on `$PORT` with `/health`, after a gate that checks every
+  local link and asset
+- **Existing Dockerfiles:** kept as they are, with CI that builds the image, secrets moved
+  out, deploy files, and a gate for pinned base images and a non-root user
+- **Everything else:** Haskell, Perl, R, Julia, Clojure, Erlang, OCaml, Lua, Zig, Crystal,
+  Nim and shell projects get a starter Dockerfile from the official image, a CI workflow and a
+  readiness report, delivered as a draft PR
 
 ### Proof, not promises
 
@@ -105,7 +133,7 @@ system setting and can be switched from the top bar.
 - **Frozen tests**: once generated, tests are hashed. The repair loop may only edit source
   files, and skipped or assert-free tests fail a gate
 - **Before and after scorecard** measured by tools: coverage (pytest-cov, `node --test`,
-  `go test`, JaCoCo), complexity (radon for Python, lizard for the rest), lint errors, secrets
+  `go test`, JaCoCo, cargo, minitest, ctest and more), complexity (radon for Python, lizard for the rest), lint errors, secrets
   found, paths fixed, tests and endpoints generated
 - **Boot check**: the generated or existing service is started and called over HTTP
 
@@ -125,7 +153,8 @@ system setting and can be switched from the top bar.
 - Idempotent job creation, per-user daily and concurrent limits, rate-limited sign-ups
 - Pluggable language adapters behind one interface, sharing one service kit for golden
   tests, boot checks, secrets, Dockerfile, CI and docs
-- Shared, per-worker caches for uv, npm, Go modules and Maven, so repeat runs stay fast
+- Shared, per-worker caches for uv, npm, Go modules, Maven, Gradle, Cargo, Bundler, Composer,
+  NuGet and Hex, so repeat runs stay fast
 
 ## How it works
 
@@ -149,9 +178,9 @@ flowchart LR
 | 9 | Publish | `PUBLISHING` | Branch and pull request (Ready or Draft), redacted patch and zip |
 
 For a mixed repository, each stage runs once per part, and log lines and gates are
-prefixed with the part's folder. For a language without an adapter, the same stages run with
-the readiness-report adapter, which skips the code changes and writes `REPO2PROD_REPORT.md`
-instead.
+prefixed with the part's folder. A repository no adapter claims goes to the generic adapter:
+a static site is packaged with nginx, an existing Dockerfile is kept and checked, and any other
+language gets starter files plus `REPO2PROD_REPORT.md`.
 
 ### Quality gates
 
@@ -175,6 +204,12 @@ Each adapter adds its own toolchain's checks:
 | JavaScript / TypeScript | Syntax (`node --check`), type check (`tsc`, when configured), `node --test` with coverage, existing `npm test` |
 | Go | Formatting (`gofmt`), `go vet`, `go build`, `go test` with coverage |
 | Java | Compiles (`mvn compile`, or Gradle), JUnit 5 tests with JaCoCo coverage |
+| Rust | Formatting (`cargo fmt`), `cargo build --all-targets`, `cargo test` (golden, API and the crate's own tests) |
+| Ruby | Syntax (`ruby -c`), minitest (golden, API and existing tests), `rspec` when the repo has specs |
+| PHP | Syntax (`php -l`), the generated golden and API tests, `phpunit` when the repo has it |
+| C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++ | The toolchain's build (`dotnet build`, Gradle or Maven, sbt, `swift build`, `mix compile`, `dart compile`, CMake or make) and the project's own tests |
+| Static sites | Every local link and asset resolves; the site is served and loaded |
+| Existing Dockerfile | Base images pinned to a version, final image runs as a non-root user |
 
 ### Job states
 
@@ -218,15 +253,24 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | JavaScript / TypeScript | **Beta** | `node:http`, no dependencies (Node 22.18+) | `node:test`, built-in coverage |
 | Go | **Beta** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
 | Java | **Beta** | JDK `HttpServer` (Java 21) | JUnit 5 + JaCoCo, Maven |
+| Rust | **Beta** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
+| Ruby | **Beta** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
+| PHP | **Beta** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
 | Mixed repositories | **Beta** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
-| Kotlin, Rust, Ruby, PHP, C# | Report | Readiness report and starter Dockerfile | Not generated |
+| C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++ | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
+| Static sites | **Any** | Unprivileged nginx on `$PORT` with `/health` | Link check, boot check |
+| Repos with a Dockerfile | **Any** | Your Dockerfile, with CI that builds it | Dockerfile basics |
+| Every other language | Report | Starter Dockerfile, CI and readiness report | Not generated |
 
-Every adapter works in one of two modes, shown on the run page:
+Every adapter works in one of these modes, shown on the run page:
 
 - **Library mode** wraps pure functions in a small service: `POST /run/<function>` with a
   JSON object of arguments returns `{"result": ...}`, and `GET /health` reports status.
 - **Service mode** keeps an existing server as it is and makes it deployable: the port and
   secrets come from the environment, and the boot check calls the real app.
+- **App mode** builds, tests and containerises a command-line program or library as it is,
+  without a web service blueprint.
+- **Static, container and report modes** come from the generic adapter described above.
 
 Beta adapters pass the bundled demo repositories end to end; a language moves to stable once
 its adapter passes its own benchmark of real repositories.
@@ -240,7 +284,7 @@ its adapter passes its own benchmark of real repositories.
 | Queue | Postgres `SELECT ... FOR UPDATE SKIP LOCKED`, heartbeats, reaper |
 | Live updates | Server-Sent Events with `Last-Event-ID` replay |
 | Analysis | Python `ast`, radon, ruff, pytest + pytest-cov, uv, lizard (complexity for other languages) |
-| Language toolchains | Node.js 22, Go 1.24, Java 21 + Maven, each used only by its adapter |
+| Language toolchains | Node.js 22, Go 1.24, Java 21 + Maven + Gradle, Rust, Ruby, PHP + Composer, GCC + CMake, and optionally the .NET SDK, each used only by its adapter |
 | Sandbox | Subprocess with rlimits and an unprivileged user, or Docker with `--network none` |
 | LLM (optional) | Anthropic SDK: Claude Opus 5.5 for healing, Claude Haiku 5.5 for prose |
 | GitHub | GitHub App (installation tokens) or a personal access token |
@@ -262,8 +306,13 @@ Repo2Prod/
 │   │   │   ├── javascript/   #   JS/TS introspection, node:http service, node:test
 │   │   │   ├── go/           #   go/ast introspection, net/http service, go test
 │   │   │   ├── java/         #   reflection harness, HttpServer service, JUnit 5, Maven
+│   │   │   ├── rust/         #   signature parser, example-binary recorder, std HTTP service
+│   │   │   ├── ruby/         #   method introspection, minitest, socket + json service
+│   │   │   ├── php/          #   reflection, test runner, JSON front controller, FrankenPHP
+│   │   │   ├── universal/    #   build/test/boot/Dockerfile profiles: C#, Kotlin, Scala,
+│   │   │   │                 #   Swift, Elixir, Dart, C/C++
 │   │   │   ├── mixed.py      #   splits multi-language repos into parts
-│   │   │   └── generic.py    #   readiness report for unsupported languages
+│   │   │   └── generic.py    #   static sites, existing Dockerfiles, starter files + report
 │   │   ├── analyzers/        # Secret scanner with masking
 │   │   ├── integrations/     # GitHub App / token client
 │   │   ├── pipeline/         # State machine, workspace, publisher, optional LLM
@@ -426,14 +475,16 @@ make web              # UI on http://localhost:5173
 Try it without GitHub by generating the demo repositories and allowing local paths:
 
 ```bash
-make demo                          # prints the paths of seven demo repos
+make demo                          # prints the paths of eleven demo repos
 ALLOW_LOCAL_REPOS=true make api    # then paste a printed path into the form
 ```
 
 The demos cover a Python notebook project (`hackathon-sentiment`), a TypeScript library
 (`shop-pricing-ts`), a Node server (`notes-api-node`), a Go package (`textkit-go`), plain Java
-files (`geometry-java`), a Python + TypeScript repository (`mixed-stack`) and a Rust CLI that
-gets a readiness report (`rust-cli`).
+files (`geometry-java`), a Python + TypeScript repository (`mixed-stack`), a Rust crate
+(`stats-rust`), Ruby functions (`pricing-ruby`), PHP functions (`geometry-php`), a static
+website (`landing-site`) and a Haskell program that gets starter files and a readiness report
+(`hello-haskell`).
 
 For a production-like stack with Postgres and a separate worker, run
 `docker compose up --build` and open `http://localhost:8000`.
@@ -455,13 +506,14 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (47 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue and sandbox, API, and full pipeline runs to Ready for Python, a TypeScript library, a Node server, Go, plain Java and a mixed repo, plus Report for Rust and an oversized repo |
-| Frontend unit (8 tests) | `make test-frontend` | SSE parser, URL validation, status, duration and gate-grouping helpers |
-| End to end (45 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
+| Backend (78 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue and sandbox, API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, and an oversized repo |
+| Frontend unit (9 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers |
+| End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
 
 `make e2e` expects the API on `:8000` (with `ALLOW_LOCAL_REPOS=true` and the demo repos) and
-`npm run preview` on `:4173`. Set `CHROME_PATH` to use an installed Chrome. CI installs Node,
-Go and Java and runs all three suites on every push and pull request.
+`npm run preview` on `:4173`. Set `CHROME_PATH` to use an installed Chrome. CI installs the
+toolchains, runs all three suites on every push and pull request, and builds the production
+image and checks that it starts and has every toolchain.
 
 ## Deployment
 
@@ -479,6 +531,9 @@ Notes:
 - Render's free plan sleeps after 15 minutes without traffic, so the first visit after a
   pause takes about a minute.
 - Use Postgres in production. Render's free disk is wiped on every restart.
+- The image carries the toolchains for every built-in adapter. The .NET SDK adds about
+  700 MB, so it is opt-in: `docker build --build-arg WITH_DOTNET=true .`. Without it, C# repos
+  still get a Dockerfile and CI and open as a draft that CI verifies.
 
 ### Configuration
 
@@ -523,9 +578,14 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 - The local sandbox does not block network access. For public traffic at scale, use the
   Docker backend or a microVM provider.
-- JavaScript / TypeScript, Go and Java are in beta: library mode covers functions that take
-  and return JSON-friendly values, and Gradle projects are supported on a best-effort basis.
-- Kotlin, Rust, Ruby, PHP and C# get a readiness report, not code changes.
+- JavaScript / TypeScript, Go, Java, Rust, Ruby and PHP are in beta: library mode covers
+  functions that take and return JSON-friendly values. Rust wraps library crates only
+  (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
+- C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and containerised, but
+  their functions are not wrapped and no golden tests are recorded. A worker without the
+  toolchain (the default image has no Swift, Elixir, Dart, sbt or .NET) opens a draft that
+  CI verifies.
+- Starter Dockerfiles for languages without an adapter are not run; check their entry point.
 - Mixed repositories are split by top-level folder; a language nested deeper inside another
   part is treated as part of it.
 - Code that reads files, calls the network or depends on global state is left in place and
@@ -536,8 +596,8 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 ## Roadmap
 
-- Move JavaScript / TypeScript, Go and Java from beta to stable with real-repository benchmarks
-- Kotlin adapter, then Rust, Ruby, PHP and C#
+- Move the beta adapters to stable with real-repository benchmarks
+- Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - Sign in with GitHub and one-click app install
 - A benchmark of 50 real student repositories per language
@@ -547,6 +607,7 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 | Version | Highlights |
 | --- | --- |
+| v0.3.0 | Every repo, any language: Rust, Ruby and PHP adapters (beta) with golden tests and generated services; build, test, boot and Dockerfile profiles for C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++; static sites on nginx; existing Dockerfiles kept and checked; starter Dockerfiles and CI for twelve more languages; production image with the new toolchains and a CI job that builds it |
 | v0.2.0 | Multi-language: shared service kit, JavaScript / TypeScript, Go and Java adapters (beta), mixed-repository support with one adapter per part, readiness reports with a starter Dockerfile, grouped gates and parts on the run page |
 | v0.1.0 | First release: nine-stage pipeline, Python + Jupyter adapter, golden tests and quality gates, live web UI, single-container free deploy |
 
