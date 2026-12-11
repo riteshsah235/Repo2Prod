@@ -137,9 +137,11 @@ for (const [name, repo, file] of [
   ['PHP', PHP_REPO, 'service/index.php'],
 ]) {
   test(`${name} repo reaches every gate`, async ({ page }) => {
+    // The first run of a language downloads its modules into a cold cache (about 2 minutes on CI).
+    test.setTimeout(300_000)
     const errors = collectErrors(page)
     await startRun(page, repo)
-    await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 120_000 })
+    await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 270_000 })
     await expect(page.getByText(name, { exact: false }).first()).toBeVisible()
     await expect(page.getByTestId('gates')).toContainText('Service boots')
     await expect(page.getByTestId('endpoints')).toContainText('/run/')
