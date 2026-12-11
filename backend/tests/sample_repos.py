@@ -410,13 +410,328 @@ def make_mixed_repo(root: Path) -> Path:
     return root
 
 
+STATS_RS = """//! Statistics helpers from the hackathon.
+
+const API_KEY: &str = "__KEY__";
+
+/// Arithmetic mean of the values (0 for an empty list).
+pub fn mean(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.iter().sum::<f64>() / values.len() as f64
+}
+
+pub fn clamp(value: i64, low: i64, high: i64) -> i64 {
+    value.max(low).min(high)
+}
+
+pub fn shout(text: &str) -> String {
+    format!("{}!", text.to_uppercase())
+}
+
+pub fn parse_score(text: String) -> Result<u32, String> {
+    text.trim().parse::<u32>().map_err(|e| e.to_string())
+}
+
+pub fn has_key() -> bool {
+    !API_KEY.is_empty()
+}
+
+pub fn first_word(sentence: &str) -> Option<String> {
+    sentence.split_whitespace().next().map(|w| w.to_string())
+}
+
+pub mod text;
+"""
+
+TEXT_RS = """/// Words longer than `limit` characters.
+pub fn long_words(text: &str, limit: usize) -> Vec<String> {
+    text.split_whitespace()
+        .filter(|w| w.len() > limit)
+        .map(String::from)
+        .collect()
+}
+
+pub fn label<T: std::fmt::Display>(value: T) -> String {
+    format!("<{}>", value)
+}
+"""
+
+
 def make_rust_repo(root: Path) -> Path:
-    """A language without an adapter yet: gets a readiness report."""
+    """A Rust library crate: public functions, a module, a committed key, a CLI."""
     (root / "src").mkdir(parents=True, exist_ok=True)
-    (root / "Cargo.toml").write_text('[package]\nname = "cli"\nversion = "0.1.0"\n')
-    (root / "src" / "main.rs").write_text(
-        f'const TOKEN: &str = "{FAKE_OPENAI_KEY}";\nfn main() {{ println!("{{}}", TOKEN.len()); }}\n'
+    (root / "Cargo.toml").write_text(
+        '[package]\nname = "stats-kit"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
     )
+    (root / "src" / "lib.rs").write_text(STATS_RS.replace("__KEY__", FAKE_OPENAI_KEY))
+    (root / "src" / "text.rs").write_text(TEXT_RS)
+    (root / "src" / "main.rs").write_text(
+        'fn main() {\n    println!("{}", stats_kit::mean(&[1.0, 2.0, 3.0]));\n}\n'
+    )
+    _commit(root)
+    return root
+
+
+RUST_SERVER = """use std::io::{Read, Write};
+use std::net::TcpListener;
+
+fn main() {
+    let listener = TcpListener::bind("127.0.0.1:7878").unwrap();
+    for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let mut buf = [0; 1024];
+        let _ = stream.read(&mut buf);
+        let body = "hello";
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\\r\\nContent-Length: {}\\r\\n\\r\\n{}",
+            body.len(),
+            body
+        );
+    }
+}
+"""
+
+
+def make_rust_server_repo(root: Path) -> Path:
+    """A Rust binary that already serves HTTP on a hardcoded port."""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "Cargo.toml").write_text(
+        '[package]\nname = "hello-server"\nversion = "0.1.0"\nedition = "2021"\n'
+    )
+    (root / "src" / "main.rs").write_text(RUST_SERVER)
+    _commit(root)
+    return root
+
+
+PRICING_RB = """# Pricing helpers.
+API_TOKEN = "__KEY__"
+
+# @param price [Float]
+# @param percent [Integer]
+def discount(price, percent)
+  (price * (100 - percent) / 100.0).round(2)
+end
+
+def slugify(text)
+  text.downcase.strip.gsub(/[^a-z0-9]+/, "-")
+end
+
+def divide(a, b)
+  a / b
+end
+
+module Cart
+  # @param prices [Array<Float>]
+  def self.total(prices)
+    prices.sum.round(2)
+  end
+end
+
+if __FILE__ == $PROGRAM_NAME
+  puts discount(10.0, 15)
+end
+"""
+
+
+def make_ruby_repo(root: Path) -> Path:
+    """Plain Ruby library code with YARD types and a committed token."""
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "lib" / "pricing.rb").write_text(PRICING_RB.replace("__KEY__", FAKE_STRIPE_KEY))
+    (root / "README.md").write_text("# pricing\n")
+    _commit(root)
+    return root
+
+
+GEO_PHP = """<?php
+// Geometry helpers.
+const MAPS_KEY = '__KEY__';
+
+function area(float $width, float $height): float {
+    return $width * $height;
+}
+
+/**
+ * @param int[] $values
+ */
+function scale(array $values, int $factor): array {
+    return array_map(fn ($v) => $v * $factor, $values);
+}
+
+function greet(string $name): string {
+    return "Hello, $name!";
+}
+
+function ratio(int $a, int $b): float {
+    if ($b === 0) {
+        throw new InvalidArgumentException('b must not be zero');
+    }
+    return $a / $b;
+}
+
+function log_visit(string $page): void {
+    error_log($page);
+}
+"""
+
+
+def make_php_repo(root: Path) -> Path:
+    """Typed PHP functions plus a committed key."""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "geometry.php").write_text(GEO_PHP.replace("__KEY__", FAKE_OPENAI_KEY))
+    _commit(root)
+    return root
+
+
+def make_php_site_repo(root: Path) -> Path:
+    """A plain PHP web page (service mode)."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "index.php").write_text(
+        "<?php $name = htmlspecialchars($_GET['name'] ?? 'world'); ?>\n"
+        "<!doctype html><html><body><h1>Hello, <?= $name ?></h1></body></html>\n"
+    )
+    _commit(root)
+    return root
+
+
+CALC_C = """#include <stdio.h>
+#include <stdlib.h>
+
+int add(int a, int b) { return a + b; }
+
+int main(int argc, char **argv) {
+    int a = argc > 1 ? atoi(argv[1]) : 2;
+    printf("%d\\n", add(a, 3));
+    return 0;
+}
+"""
+
+CMAKE_CPP = """cmake_minimum_required(VERSION 3.16)
+project(wordcount LANGUAGES CXX)
+add_executable(wordcount src/main.cpp)
+enable_testing()
+add_executable(wordcount_test tests/wordcount_test.cpp)
+add_test(NAME wordcount_test COMMAND wordcount_test)
+"""
+
+
+def make_c_repo(root: Path) -> Path:
+    """Plain C sources without a build system: gets a generated CMakeLists.txt."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "calc.c").write_text(CALC_C)
+    _commit(root)
+    return root
+
+
+def make_cpp_repo(root: Path) -> Path:
+    """A CMake C++ project with a ctest test."""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "tests").mkdir(parents=True, exist_ok=True)
+    (root / "CMakeLists.txt").write_text(CMAKE_CPP)
+    (root / "src" / "main.cpp").write_text(
+        '#include <iostream>\nint main() { std::cout << "words" << std::endl; return 0; }\n'
+    )
+    (root / "tests" / "wordcount_test.cpp").write_text(
+        "#include <cassert>\nint main() { assert(1 + 1 == 2); return 0; }\n"
+    )
+    _commit(root)
+    return root
+
+
+def make_static_site_repo(root: Path) -> Path:
+    """A static website: HTML, CSS and one image."""
+    (root / "css").mkdir(parents=True, exist_ok=True)
+    (root / "index.html").write_text(
+        '<!doctype html><html><head><link rel="stylesheet" href="css/site.css"></head>'
+        '<body><a href="about.html">About</a></body></html>\n'
+    )
+    (root / "about.html").write_text("<!doctype html><html><body>About us</body></html>\n")
+    (root / "css" / "site.css").write_text("body { font-family: sans-serif; }\n")
+    _commit(root)
+    return root
+
+
+def make_csharp_repo(root: Path) -> Path:
+    """An ASP.NET Core minimal API (built and tested in CI when no .NET SDK is present)."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "TodoApi.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk.Web">\n  <PropertyGroup>\n'
+        "    <TargetFramework>net8.0</TargetFramework>\n"
+        "    <ImplicitUsings>enable</ImplicitUsings>\n  </PropertyGroup>\n</Project>\n"
+    )
+    (root / "Program.cs").write_text(
+        "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n"
+        'app.MapGet("/", () => "ok");\napp.Run("http://localhost:5000");\n'
+    )
+    _commit(root)
+    return root
+
+
+def make_haskell_repo(root: Path) -> Path:
+    """A language with no adapter: starter Dockerfile, CI and a readiness report."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "Main.hs").write_text(f'main = putStrLn "{FAKE_OPENAI_KEY}"\n')
+    (root / "app.cabal").write_text("name: app\nversion: 0.1.0\n")
+    _commit(root)
+    return root
+
+
+KOTLIN_BUILD = """plugins {
+    kotlin("jvm") version "2.1.0"
+    application
+}
+
+repositories { mavenCentral() }
+
+dependencies { testImplementation(kotlin("test")) }
+
+kotlin { jvmToolchain(21) }
+
+application { mainClass.set("MainKt") }
+
+tasks.test { useJUnitPlatform() }
+"""
+
+
+def make_kotlin_repo(root: Path) -> Path:
+    """A Kotlin command-line app built with Gradle (application plugin) and one test."""
+    (root / "src" / "main" / "kotlin").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "test" / "kotlin").mkdir(parents=True, exist_ok=True)
+    (root / "settings.gradle.kts").write_text('rootProject.name = "greeter"\n')
+    (root / "build.gradle.kts").write_text(KOTLIN_BUILD)
+    (root / "src" / "main" / "kotlin" / "Main.kt").write_text(
+        'fun greet(name: String) = "Hello, $name"\n\nfun main() = println(greet("world"))\n'
+    )
+    (root / "src" / "test" / "kotlin" / "MainTest.kt").write_text(
+        "import kotlin.test.Test\nimport kotlin.test.assertEquals\n\n"
+        'class MainTest {\n    @Test\n    fun greets() = assertEquals("Hello, a", greet("a"))\n}\n'
+    )
+    _commit(root)
+    return root
+
+
+def make_docker_repo(root: Path) -> Path:
+    """A language Repo2Prod has no adapter for, but with its own Dockerfile."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "server.lua").write_text('print("hello")\n')
+    (root / "Dockerfile").write_text(
+        'FROM alpine:3\nCOPY server.lua /srv/\nCMD ["cat", "/srv/server.lua"]\n'
+    )
+    _commit(root)
+    return root
+
+
+def make_polyglot_repo(root: Path) -> Path:
+    """Rust core/ + Ruby web/ + PHP admin/ in one repo."""
+    make_rust_repo(root / "core")
+    make_ruby_repo(root / "web")
+    make_php_repo(root / "admin")
+    (root / "web" / "Gemfile").write_text('source "https://rubygems.org"\n')
+    (root / "admin" / "composer.json").write_text('{"name": "demo/admin"}\n')
+    for sub in ("core", "web", "admin"):
+        subprocess.run(["rm", "-rf", str(root / sub / ".git")], check=True)
     _commit(root)
     return root
 

@@ -14,7 +14,6 @@ from tests.sample_repos import (
     make_messy_repo,
     make_mixed_repo,
     make_node_service_repo,
-    make_rust_repo,
     make_ts_repo,
 )
 
@@ -164,16 +163,6 @@ def test_mixed_repo_gets_one_adapter_per_part(tmp_path, isolated_settings):
     assert "working-directory: web" in files[".github/workflows/ci-web.yml"]
     assert not any(n.startswith(("api/.github/", "web/.github/")) for n in files)
     assert "rootDir: api" in files["render.yaml"] and "## Services" in files["README.md"]
-
-
-def test_unsupported_language_gets_a_readiness_report(tmp_path, isolated_settings):
-    job = _run(make_rust_repo(tmp_path / "cli"), isolated_settings)
-    assert job.status == JobStatus.NEEDS_REVIEW
-    assert job.outcome == JobOutcome.REPORT
-    assert job.language == "Rust"
-    report = _files(isolated_settings, job)["REPO2PROD_REPORT.md"]
-    assert "- [x] Build manifest (Cargo.toml)" in report and "FROM rust:1" in report
-    assert FAKE_OPENAI_KEY not in _files(isolated_settings, job)["src/main.rs"]
 
 
 def test_oversized_repo_fails_with_a_clear_message(tmp_path, isolated_settings, monkeypatch):
