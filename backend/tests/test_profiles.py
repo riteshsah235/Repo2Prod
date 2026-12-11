@@ -1,5 +1,6 @@
 """Detection and generated files for languages whose toolchain this worker may not have."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -186,3 +187,30 @@ def test_ctest_counts_parse_cmake_3_and_4_output():
     assert count("100% tests passed, 0 tests failed out of 3") == (3, 0)
     assert count("50% tests passed, 1 test failed out of 2") == (2, 1)
     assert count("100% tests passed out of 1") == (1, 0)
+
+
+def test_next_app_is_started_by_its_own_script_not_a_test_helper(tmp_path):
+    from types import SimpleNamespace
+
+    from app.adapters.javascript.adapter import JavaScriptAdapter
+
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "src").mkdir()
+    # A test helper that starts the app's server for HTTP tests is not the app.
+    (tmp_path / "scripts" / "test-ai-http.mjs").write_text(
+        "import { createServer } from 'node:net'\ncreateServer().listen(0)\n"
+    )
+    (tmp_path / "src" / "page.tsx").write_text("export default function Page() { return null }\n")
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "scripts": {"build": "next build", "start": "next start"},
+                "dependencies": {"next": "16.0.0", "react": "19.0.0"},
+            }
+        )
+    )
+    adapter = JavaScriptAdapter()
+    adapter.sources = ["scripts/test-ai-http.mjs", "src/page.tsx"]
+    assert adapter.detect_service(SimpleNamespace(repo_dir=tmp_path)) is True
+    assert adapter.service_files == []
+    assert adapter.entry is None  # boot and Dockerfile use `npm start`

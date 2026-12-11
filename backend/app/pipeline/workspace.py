@@ -130,7 +130,7 @@ def clone(ref: RepoRef, dest: Path, *, branch: str | None, token: str | None) ->
         args += ["--branch", branch]
     source = ref.url if not ref.is_local else Path(ref.url).as_uri()
     try:
-        proc = run_git([*args, "--", source, str(dest)], token=token, timeout=180)
+        proc = run_git([*args, "--", source, str(dest)], token=token, timeout=900)
     except subprocess.TimeoutExpired as exc:
         raise PipelineError("Cloning took too long (over 3 minutes).") from exc
     if proc.returncode != 0:
@@ -172,12 +172,12 @@ def measure(root: Path) -> tuple[int, int, list[str]]:
 
 def enforce_caps(root: Path, settings: Settings) -> dict:
     size, sources, data_files = measure(root)
-    if size > settings.max_repo_mb * 1024 * 1024:
+    if settings.max_repo_mb and size > settings.max_repo_mb * 1024 * 1024:
         raise PipelineError(
             f"The repository is {size / 1024 / 1024:.1f} MB of code; the limit is "
             f"{settings.max_repo_mb} MB."
         )
-    if sources > settings.max_source_files:
+    if settings.max_source_files and sources > settings.max_source_files:
         raise PipelineError(
             f"The repository has {sources} source files; the limit is {settings.max_source_files}."
         )

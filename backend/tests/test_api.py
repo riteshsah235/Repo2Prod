@@ -146,3 +146,20 @@ def test_db_sessions_commit_before_the_response_is_sent():
                     assert dep.scope == "function", route.path
                     checked += 1
     assert checked
+
+
+def test_downloads_come_from_the_database(client, auth):
+    """The worker may run on another machine, so the API serves artifacts from Postgres."""
+    from app.pipeline.publisher import save_artifact
+
+    job_id = _create(client, auth, key="key-artifacts").json()["id"]
+    assert client.get(f"/api/v1/jobs/{job_id}/diff", headers=auth).status_code == 404
+    save_artifact(job_id, "changes.patch", b"diff --git a/x b/x\n")
+    save_artifact(job_id, "repo.zip", b"PK\x05\x06" + b"\0" * 18)
+    diff = client.get(f"/api/v1/jobs/{job_id}/diff", headers=auth)
+    assert diff.status_code == 200 and diff.json()["patch"].startswith("diff --git")
+    patch = client.get(f"/api/v1/jobs/{job_id}/artifacts/patch", headers=auth)
+    assert patch.status_code == 200 and "attachment" in patch.headers["content-disposition"]
+    zipped = client.get(f"/api/v1/jobs/{job_id}/artifacts/zip", headers=auth)
+    assert zipped.content.startswith(b"PK")
+    assert client.get(f"/api/v1/jobs/{job_id}/artifacts/nope", headers=auth).status_code == 404

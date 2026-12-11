@@ -1,0 +1,45 @@
+# Standalone job worker for a VM (for example Oracle Cloud's Always Free Ampere VM).
+# The Render service keeps the UI and API with EMBEDDED_WORKER=false; this container runs
+# every job, with the full namespace sandbox. See docs/WORKER.md.
+#
+#   cp deploy/worker/worker.env.example deploy/worker/worker.env   # fill in the values
+#   docker compose -f deploy/worker/compose.yml up -d --build
+services:
+  worker:
+    build:
+      context: ../..
+    image: repo2prod-worker
+    command: ["worker"]
+    restart: unless-stopped
+    env_file: worker.env
+    environment:
+      EMBEDDED_WORKER: "false"
+      # Refuse to run code at all if the namespaces are not available.
+      SANDBOX_ISOLATION: namespaces
+      WORKER_WAKE_PORT: "8080"
+    ports:
+      - "8080:8080"
+    volumes:
+      - worker-data:/data
+    # The worker (trusted) needs CAP_SYS_ADMIN to build each job's private namespaces and
+    # mounts. Job code itself runs as the unprivileged "sandbox" user with no capabilities,
+    # no_new_privs and the launcher's own seccomp filter; Docker's default seccomp and
+    # AppArmor profiles would block the namespace setup, so the launcher replaces them.
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  worker-data:

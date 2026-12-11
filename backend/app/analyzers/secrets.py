@@ -86,7 +86,24 @@ TEXT_SUFFIXES = {
     ".tfvars",
 }
 SECRET_FILE_NAMES = {"Dockerfile", "docker-compose.yml", "compose.yaml", "Makefile"}
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vercel",
+}
+# Values that read as words or code names (AUTH_FAILED, password_reset, authFailed): enum
+# members and labels, not credentials. Real secrets mix in digits or random casing.
+WORDLIKE = re.compile(r"[A-Z]+(?:[_.\-][A-Z]+)*|[a-z]+(?:[_.\-][a-z]+)*|[a-z]+(?:[A-Z][a-z]+)+")
 PLACEHOLDERS = re.compile(
     r"(?i)^(?:x+|your[_-]?|changeme|example|placeholder|dummy|test|<.*>|\$\{.*\}|\*+)"
 )
@@ -164,10 +181,16 @@ def scan_text(text: str, rel_path: str) -> list[SecretFinding]:
                 findings.append(SecretFinding(rule, rel_path, lineno, mask(value), rule, value))
         for match in ASSIGNMENT.finditer(line):
             value = match.group("value")
-            if value in seen or PLACEHOLDERS.match(value) or shannon_entropy(value) < 3.0:
+            name = match.group("name")
+            if (
+                value in seen
+                or PLACEHOLDERS.match(value)
+                or WORDLIKE.fullmatch(value)
+                or value.upper() == name.upper()
+                or shannon_entropy(value) < 3.0
+            ):
                 continue
             seen.add(value)
-            name = match.group("name")
             findings.append(
                 SecretFinding(
                     "GENERIC_SECRET",

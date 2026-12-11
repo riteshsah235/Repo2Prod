@@ -19,6 +19,10 @@ def test_connection_string_with_password():
 def test_generic_assignment_needs_entropy_and_ignores_placeholders():
     assert scan_text('api_key = "your_api_key_here"', "a.py") == []
     assert scan_text('password = "aaaaaaaaaa"', "a.py") == []
+    # enum members and labels that only look like credentials by name
+    assert scan_text('AUTH_FAILED = "AUTH_FAILED"', "a.py") == []
+    assert scan_text('token_kind = "refresh_token"', "a.py") == []
+    assert scan_text('authMode = "passwordReset"', "a.py") == []
     found = scan_text('SERVICE_TOKEN = "q8Zr2LmX9vB4nT7w"', "a.py")
     assert found and found[0].env_name == "SERVICE_TOKEN"
 

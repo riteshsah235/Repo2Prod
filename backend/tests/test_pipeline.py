@@ -1,10 +1,11 @@
 """End-to-end: a real job through the worker, sandbox and gates (local sandbox)."""
 
+import io
 import zipfile
 
 from app.db import session_scope
 from app.models import Job, JobOutcome, JobStatus, User
-from app.pipeline.publisher import artifacts_dir
+from app.pipeline.publisher import load_artifact
 from app.worker import Worker
 from tests.sample_repos import (
     FAKE_OPENAI_KEY,
@@ -47,10 +48,9 @@ def test_messy_python_repo_becomes_a_verified_service(tmp_path, isolated_setting
     assert sc.coverage_after and sc.coverage_after > 80
     assert sc.secrets_found == 1 and sc.hardcoded_paths_fixed == 1
 
-    out = artifacts_dir(isolated_settings, job.id)
-    patch = (out / "changes.patch").read_text()
+    patch = load_artifact(job.id, "changes.patch").decode()
     assert FAKE_OPENAI_KEY not in patch
-    names = set(zipfile.ZipFile(out / "repo.zip").namelist())
+    names = set(zipfile.ZipFile(io.BytesIO(load_artifact(job.id, "repo.zip"))).namelist())
     for expected in (
         "src/app.py",
         "src/config.py",
@@ -71,7 +71,7 @@ def test_messy_python_repo_becomes_a_verified_service(tmp_path, isolated_setting
 
 
 def _files(settings, job) -> dict[str, str]:
-    with zipfile.ZipFile(artifacts_dir(settings, job.id) / "repo.zip") as zf:
+    with zipfile.ZipFile(io.BytesIO(load_artifact(job.id, "repo.zip"))) as zf:
         return {n: zf.read(n).decode(errors="replace") for n in zf.namelist()}
 
 

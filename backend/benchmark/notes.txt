@@ -8,3 +8,4 @@ michaelbull/kotlin-result: Maven Central rate-limited the benchmark machine whil
 Kotlin/kotlinx-cli: Gradle 7.6 cannot run on JDK 21 (class file version 65)
 vlucas/phpdotenv: Composer downloads come from GitHub's API, which the benchmark machine's network blocks; it falls back to slow source clones and hits the disk quota
 slimphp/Slim-Skeleton: same GitHub API block as phpdotenv
+hynek/structlog: since FastAPI 0.165-0.167 (December 2026) the generated service fails at startup inside FastAPI's built-in OpenTelemetry logging, only next to structlog's own code; v0.4.0 hits the same, under investigation

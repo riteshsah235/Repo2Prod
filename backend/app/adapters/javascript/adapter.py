@@ -15,7 +15,7 @@ from datetime import date
 from typing import Any
 
 from app.adapters.common.functions import FunctionSpec, Param, guess_type
-from app.adapters.common.service import ServiceAdapter
+from app.adapters.common.service import TEST_FIXTURE, ServiceAdapter
 from app.adapters.javascript import scripts
 from app.pipeline.context import GateResult, PipelineContext
 from app.sandbox.base import NetworkPolicy
@@ -27,6 +27,8 @@ CONFIG_FILE = re.compile(r"(^|/)([\w.-]+\.config|\.?eslintrc|\.?prettierrc)\.[cm
 SERVER_CODE = re.compile(
     r"\.listen\s*\(|http\.createServer\s*\(|createServer\s*\(|Bun\.serve\s*\(|Deno\.serve\s*\("
 )
+# Test helpers outside tests/ (scripts/test-api.mjs, e2e/smoke.e2e.mjs) start servers too.
+TEST_SCRIPT = re.compile(r"(?:^|/)(?:test|e2e)[-_.][\w.-]*$|[.-](?:e2e|test|spec)\.[cm]?[jt]sx?$")
 SERVER_FRAMEWORKS = ("express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi")
 UI_FRAMEWORKS = ("react", "vue", "svelte", "next", "nuxt", "vite", "@angular/core")
 DEFAULT_TEST = 'echo "Error: no test specified" && exit 1'
@@ -139,6 +141,8 @@ class JavaScriptAdapter(ServiceAdapter):
             rel
             for rel in self.sources
             if rel.endswith(CALLABLE)
+            and not TEST_FIXTURE.search(rel)
+            and not TEST_SCRIPT.search(rel)
             and SERVER_CODE.search((ctx.repo_dir / rel).read_text(errors="replace"))
         ]
         self.has_health = any(
@@ -148,6 +152,8 @@ class JavaScriptAdapter(ServiceAdapter):
         start = self.pkg.get("scripts", {}).get("start", "")
         if m := re.match(r"^node\s+(?:--[\w-]+(?:=\S+)?\s+)*([\w./-]+\.[cm]?[jt]s)\b", start):
             self.entry = m.group(1).removeprefix("./")
+        elif start:
+            self.entry = None  # `next start`, `nuxt start`, ...: the start script knows best
         elif self.service_files:
             main = self.pkg.get("main", "")
             self.entry = main if main in self.service_files else self.service_files[0]
@@ -162,7 +168,9 @@ class JavaScriptAdapter(ServiceAdapter):
         )
         if (ctx.repo_dir / "service").exists():
             self.service_dir = "http-service"
-        return bool(self.service_files)
+        # A framework app (`next start`, `nuxt start`) is a service even with no listen() call.
+        frameworks_cli = re.match(r"^(?:next|nuxt|remix-serve|astro|vite|react-router)\b", start)
+        return bool(self.service_files) or bool(frameworks_cli)
 
     def node_cmd(self, *args: str) -> list[str]:
         register = ["--import", f"./{self.service_dir}/register.mjs"] if self.needs_register else []
@@ -426,7 +434,10 @@ jobs:
 
     # -------------------------------------------------------------------- gates
     def language_gates(self, ctx: PipelineContext) -> list[GateResult]:
-        gates = [self._gate_syntax(ctx), self._gate_tsc(ctx), self._gate_tests(ctx)]
+        gates = [self._gate_syntax(ctx), self._gate_tsc(ctx)]
+        if build := self._gate_build(ctx):
+            gates.append(build)
+        gates.append(self._gate_tests(ctx))
         if self.existing_test_cmd:
             start = time.monotonic()
             env = {"PATH": f"{ctx.out_dir / 'node_modules' / '.bin'}:{os.environ.get('PATH', '')}"}
@@ -452,6 +463,28 @@ jobs:
                 )
             )
         return gates
+
+    def _gate_build(self, ctx: PipelineContext) -> GateResult | None:
+        """Run the project's build script, so `next start` or `node dist/...` has output to
+        serve in the smoke test and boot check, exactly as the generated Dockerfile does."""
+        if self.mode == "library" or "build" not in self.pkg.get("scripts", {}):
+            return None
+        if not self.installed:
+            return None
+        start = time.monotonic()
+        cmd = ["npm", "run", "build", "--silent"]
+        env = {"NEXT_TELEMETRY_DISABLED": "1", "NODE_ENV": "production"}
+        # Builds may fetch web fonts or schemas, so they get the install network policy.
+        result = self.run(ctx, cmd, timeout=900, env=env, network=NetworkPolicy.INSTALL)
+        gate = GateResult(
+            "build",
+            "Production build (npm run build)",
+            result.ok,
+            "The build succeeds" if result.ok else "The build fails",
+            result.tail(3000),
+            duration_s=round(time.monotonic() - start, 2),
+        )
+        return self.preexisting(ctx, gate, cmd, env=env, evidence=r"(?i)error|failed")
 
     def _gate_syntax(self, ctx: PipelineContext) -> GateResult:
         files = [f for f in [*self.find_sources(ctx.out_dir), *self.generated] if f.endswith(JS)]

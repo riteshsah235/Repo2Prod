@@ -132,7 +132,12 @@ jobs:
           if-no-files-found: ignore
 
   image:
-    runs-on: ubuntu-latest
+    # x86-64 for Render; arm64 for the standalone worker on Oracle's Ampere VM.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - name: Build the production image
@@ -152,6 +157,11 @@ jobs:
             && composer --version && cmake --version | head -1 && cc --version | head -1'
       - name: Sandbox self-test under Docker's default security profile (basic tier)
         run: docker exec r2p python -m app.sandbox.selftest --no-network
+      - name: Sandbox self-test with the standalone worker's settings (namespace tier, required)
+        run: |
+          docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
+            --security-opt apparmor=unconfined -e SANDBOX_ISOLATION=namespaces \
+            --entrypoint python repo2prod -m app.sandbox.selftest
       - name: Sandbox self-test with seccomp unconfined (user-namespace tier)
         run: |
           docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \

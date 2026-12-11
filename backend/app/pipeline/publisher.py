@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from app.analyzers.secrets import redact
-from app.config import Settings
+from app.db import session_scope
 from app.events import emit
 from app.integrations.github import GitHubClient, GitHubError
-from app.models import JobOutcome
+from app.models import JobArtifact, JobOutcome
 from app.pipeline.context import PipelineContext
 from app.pipeline.workspace import run_git
 
@@ -19,8 +20,20 @@ BOT_IDENTITY = ["-c", "user.name=Repo2Prod", "-c", "user.email=bot@repo2prod.dev
 MAX_DIFF_BYTES = 2_000_000
 
 
-def artifacts_dir(settings: Settings, job_id: str) -> Path:
-    return settings.artifacts_dir / job_id
+ARTIFACTS = {"patch": "changes.patch", "zip": "repo.zip"}
+
+
+def save_artifact(job_id: str, name: str, data: bytes) -> None:
+    """Downloads live in the database: the API may run on another machine than the worker,
+    and a free host can wipe its disk on every restart."""
+    with session_scope() as session:
+        session.merge(JobArtifact(job_id=job_id, name=name, data=data))
+
+
+def load_artifact(job_id: str, name: str) -> bytes | None:
+    with session_scope() as session:
+        row = session.get(JobArtifact, (job_id, name))
+        return bytes(row.data) if row is not None else None
 
 
 SCRATCH_DIRS = {".r2p", "__pycache__", ".pytest_cache", ".ruff_cache"}
@@ -35,6 +48,14 @@ BUILD_DIRS = {
     "_build",
     "deps",
     ".dart_tool",
+    # JavaScript build output (the build gate runs `npm run build`)
+    "dist",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vercel",
 }
 # Written under $HOME (the workspace) by toolchains; never part of a PR unless tracked.
 HOME_DIRS = {
@@ -107,16 +128,22 @@ def build_artifacts(ctx: PipelineContext) -> dict[str, Any]:
     diff = run_git(
         ["diff", "--cached", "--no-color"], cwd=out, timeout=120, git_dir=ctx.git_dir
     ).stdout
-    target = artifacts_dir(ctx.settings, ctx.job_id)
-    target.mkdir(parents=True, exist_ok=True)
     # Removed lines would echo old secrets; the viewable patch never contains them.
-    (target / "changes.patch").write_text(redact(diff, ctx.secrets))
-    with zipfile.ZipFile(target / "repo.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+    save_artifact(ctx.job_id, ARTIFACTS["patch"], redact(diff, ctx.secrets).encode())
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(out.rglob("*")):
             rel = path.relative_to(out)
             if (rel.parts and rel.parts[0] == ".git") or not path.is_file():
                 continue
             zf.write(path, rel.as_posix())
+    if buffer.tell() <= ctx.settings.artifact_max_mb * 1024 * 1024:
+        save_artifact(ctx.job_id, ARTIFACTS["zip"], buffer.getvalue())
+    else:
+        ctx.notes.append(
+            f"The zip download was skipped because it is over {ctx.settings.artifact_max_mb} MB; "
+            "the patch and the pull request have every change."
+        )
     files = changed_files(out, ctx.git_dir)
     return {"files": files, "diff_bytes": len(diff.encode())}
 

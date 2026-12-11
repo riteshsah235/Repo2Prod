@@ -91,5 +91,5 @@ class Meta(BaseModel):
     version: str
     languages: list[dict[str, str]]
     limits: dict[str, int]
-    features: dict[str, bool | str]
+    features: dict[str, bool | str | None]
     sandbox: dict[str, Any] = Field(default_factory=dict)

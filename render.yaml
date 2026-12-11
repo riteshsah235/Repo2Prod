@@ -13,8 +13,15 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      # "true": this service also runs the jobs (basic sandbox on Render). "false": a
+      # standalone worker runs them with the full sandbox (docs/WORKER.md); then also set
+      # WORKER_WAKE_URL and WORKER_WAKE_SECRET so it starts jobs without polling.
       - key: EMBEDDED_WORKER
-        value: "true"
+        sync: false
+      - key: WORKER_WAKE_URL
+        sync: false
+      - key: WORKER_WAKE_SECRET
+        sync: false
       - key: FREE_DAILY_RUNS
         value: "10"
       # Sized for 0.1 CPU / 512 MB (see docs/SANDBOX.md). The server keeps ~200 MB.

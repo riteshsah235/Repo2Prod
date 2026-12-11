@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -15,10 +24,11 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import ACTIVE_STATUSES, Job, JobStatus, User
 from app.pipeline.context import PipelineError
-from app.pipeline.publisher import artifacts_dir
+from app.pipeline.publisher import ARTIFACTS, load_artifact
 from app.pipeline.workspace import parse_repo_url
 from app.schemas import DiffOut, JobCreate, JobOut, JobSummary
 from app.security import current_user
+from app.worker_wake import wake_worker
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 MAX_PATCH_BYTES = 1_500_000
@@ -61,6 +71,7 @@ def _enforce_limits(db: Session, user: User) -> None:
 def create_job(
     body: JobCreate,
     response: Response,
+    background: BackgroundTasks,
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=100),
     user: User = Depends(current_user),
     db: Session = Depends(get_db, scope="function"),
@@ -100,6 +111,7 @@ def create_job(
         db, job.id, "QUEUED", "Queued. A worker will pick it up shortly.", kind="stage"
     )
     db.refresh(job, ["scorecard"])
+    background.add_task(wake_worker)  # runs after the response, so the job is committed
     return job
 
 
@@ -157,10 +169,9 @@ def get_diff(
     job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
 ) -> DiffOut:
     job = _owned_job(db, job_id, user)
-    patch_path = artifacts_dir(get_settings(), job.id) / "changes.patch"
-    if not patch_path.exists():
+    data = load_artifact(job.id, ARTIFACTS["patch"])
+    if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No diff yet")
-    data = patch_path.read_bytes()
     truncated = len(data) > MAX_PATCH_BYTES
     files = (job.report or {}).get("files", [])
     return DiffOut(
@@ -174,17 +185,21 @@ def download(
     kind: str,
     user: User = Depends(current_user),
     db: Session = Depends(get_db, scope="function"),
-) -> FileResponse:
+) -> Response:
     job = _owned_job(db, job_id, user)
-    names = {"patch": ("changes.patch", "text/x-diff"), "zip": ("repo.zip", "application/zip")}
-    if kind not in names:
+    media = {"patch": "text/x-diff", "zip": "application/zip"}
+    if kind not in ARTIFACTS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown artifact")
-    filename, media = names[kind]
-    path = artifacts_dir(get_settings(), job.id) / filename
-    if not path.exists():
+    data = load_artifact(job.id, ARTIFACTS[kind])
+    if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Artifact not ready")
     slug = job.repo_full_name.replace("/", "-")
-    return FileResponse(path, media_type=media, filename=f"{slug}-repo2prod-{filename}")
+    filename = f"{slug}-repo2prod-{ARTIFACTS[kind]}"
+    return Response(
+        data,
+        media_type=media[kind],
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)

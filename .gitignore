@@ -49,3 +49,4 @@ Thumbs.db
 
 # Raw benchmark output (the summary is backend/benchmark/RESULTS.md)
 backend/benchmark/results/
+deploy/worker/worker.env

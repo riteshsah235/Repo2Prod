@@ -339,8 +339,18 @@ class PythonAdapter(LanguageAdapter):
         recorded = json.loads(golden_path.read_text())
         rewritten = {s.value for s in ctx.secrets if s.value}
         rewritten |= {p.value for u in self.units for p in u.hardcoded_paths}
+        own_tests = any(
+            "tests" in p.parts or p.name.startswith("test_") for p in ctx.repo_dir.rglob("*.py")
+        )
+        getters: list[str] = []
         for record in recorded:
             ep = self.endpoints[record["key"]]
+            if record.get("ok") and not record.get("args") and own_tests:
+                # Golden tests run in one pytest process with the project's own tests, so a
+                # no-argument getter can read global state those tests changed (counters,
+                # caches, singletons).
+                getters.append(f"`{ep.func}()`")
+                continue
             dumped = json.dumps(record.get("result"))
             if record.get("ok") and any(value in dumped for value in rewritten):
                 # The output contains a path or secret we deliberately moved to settings.
@@ -361,6 +371,14 @@ class PythonAdapter(LanguageAdapter):
                 }
             ):
                 ep.golden.append(record)
+        if getters:
+            shown = ", ".join(getters[:8]) + (
+                f" and {len(getters) - 8} more" if len(getters) > 8 else ""
+            )
+            ctx.notes.append(
+                f"{shown} take no arguments, so their results can depend on state the "
+                "project's own tests change; they have no golden tests."
+            )
         total = sum(len(ep.golden) for ep in self.endpoints)
         ctx.scorecard["golden_tests_recorded"] = total
         log(f"Recorded {total} golden cases from the original code ({result.stdout.strip()})")
@@ -433,7 +451,7 @@ class PythonAdapter(LanguageAdapter):
                 fixed += len(findings)
             for f in findings:  # anything left (non-Python files, f-strings): placeholder
                 if f.value in text:
-                    text = text.replace(f.value, f"<{f.env_name}>")
+                    text = _placeholder(text, f, python=path.suffix == ".py")
             path.write_text(text)
         return fixed
 
@@ -1000,6 +1018,21 @@ def _insert_import_os(text: str) -> str:
         pass
     lines.insert(index, "import os\n")
     return "".join(lines)
+
+
+def _placeholder(text: str, finding, *, python: bool) -> str:
+    """Swap a leftover secret for <NAME>, unless that would break a Python file."""
+    new = text.replace(finding.value, f"<{finding.env_name}>")
+    if python:
+        try:
+            ast.parse(text)
+        except SyntaxError:
+            return new  # it was already broken; the placeholder costs nothing
+        try:
+            ast.parse(new)
+        except SyntaxError:
+            return text  # the value is also used as code; the secrets gate reports it
+    return new
 
 
 def _notebook_replace(raw: str, findings) -> str:

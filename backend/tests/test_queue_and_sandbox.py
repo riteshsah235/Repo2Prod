@@ -138,3 +138,38 @@ def test_run_as_user_cannot_read_server_environment():
     assert verdict == "DENIED"
     assert (tmp_path / "out.txt").read_text() == "ok"
     shutil.rmtree(tmp_path)
+
+
+def test_standalone_worker_sleeps_until_the_api_wakes_it(isolated_settings, monkeypatch):
+    """A worker on another machine waits for a wake-up call instead of polling the database,
+    so a serverless Postgres can suspend while the site is idle."""
+    import socket
+    import urllib.error
+    import urllib.request
+
+    from app import config
+    from app.worker import Worker
+    from app.worker_wake import wake_worker
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    settings = isolated_settings.model_copy(
+        update={"worker_wake_port": port, "worker_wake_secret": "s3cret-wake"}
+    )
+    worker = Worker(settings)
+    server = worker.serve_wake()
+    try:
+        url = f"http://127.0.0.1:{port}/wake"
+        bad = urllib.request.Request(url, method="POST", headers={"X-Repo2Prod-Wake": "nope"})
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(bad, timeout=5)  # noqa: S310
+        assert refused.value.code == 403 and not worker._wake.is_set()
+        monkeypatch.setenv("WORKER_WAKE_URL", url)
+        monkeypatch.setenv("WORKER_WAKE_SECRET", "s3cret-wake")
+        config.get_settings.cache_clear()
+        wake_worker()
+        assert worker._wake.is_set()
+    finally:
+        server.shutdown()
+        config.get_settings.cache_clear()

@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     embedded_worker: bool = True
     worker_poll_seconds: float = 1.0
     worker_concurrency: int = 1
+    # Standalone worker on another machine (see docs/WORKER.md). With a wake port, the worker
+    # sleeps between jobs instead of polling, so a serverless database (Neon) can suspend.
+    worker_wake_port: int = 0
+    worker_idle_poll_seconds: float = 1800.0
+    worker_wake_secret: str | None = None
+    # API side: where to send the wake-up call when a job is queued.
+    worker_wake_url: str | None = None
 
     # Sandbox
     sandbox_backend: Literal["local", "docker"] = "local"
@@ -39,12 +46,15 @@ class Settings(BaseSettings):
     sandbox_allow_weak_isolation: bool = False
     # Escape hatch for trusted single-user setups: run even with no isolation at all.
     sandbox_allow_unsafe_local: bool = False
-    sandbox_memory_mb: int = 2048  # writable memory per process (RLIMIT_DATA)
-    sandbox_max_processes: int = 512  # per sandbox user (RLIMIT_NPROC)
+    # writable memory per process (RLIMIT_DATA). V8 reserves address space it never touches,
+    # so a Next.js build needs about 4 GB here while using far less real memory.
+    sandbox_memory_mb: int = 4096
+    # per sandbox user (RLIMIT_NPROC). Threads count too: one Next.js build runs hundreds.
+    sandbox_max_processes: int = 2048
     # All sandbox processes together (resident memory), checked twice a second. 0 = off. Set it
     # on small hosts: a 512 MB Render instance is killed outright if a job eats the memory.
     sandbox_total_memory_mb: int = 0
-    sandbox_disk_mb: int = 3072  # whole job workspace, checked while commands run
+    sandbox_disk_mb: int = 10240  # whole job workspace, checked while commands run
     sandbox_max_file_mb: int = 1024  # largest single file (RLIMIT_FSIZE)
     sandbox_max_output_kb: int = 1024  # stdout/stderr kept per command (the rest is dropped)
     # Extra hosts installs may reach, on top of the package-registry allowlist.
@@ -55,15 +65,18 @@ class Settings(BaseSettings):
     keep_workspaces: bool = False  # debugging only: keep cloned code after a job
 
     # Limits and budgets
-    max_repo_mb: int = 50
-    max_source_files: int = 100
-    job_timeout_seconds: int = 900
-    step_timeout_seconds: int = 300
+    # 0 = no limit. Large repositories are bounded by the sandbox's disk, memory and time
+    # limits instead, and a job works on the parts it can handle.
+    max_repo_mb: int = 0
+    max_source_files: int = 0
+    job_timeout_seconds: int = 3600
+    step_timeout_seconds: int = 900
     max_heal_attempts: int = 3
     free_daily_runs: int = 10
     free_concurrent_jobs: int = 1
     guest_signups_per_hour: int = 20
     artifact_retention_days: int = 30
+    artifact_max_mb: int = 25
 
     # LLM (optional)
     anthropic_api_key: SecretStr | None = None
@@ -94,6 +107,8 @@ class Settings(BaseSettings):
         "github_webhook_secret",
         "github_app_private_key",
         "sandbox_shared_cache",
+        "worker_wake_secret",
+        "worker_wake_url",
         mode="before",
     )
     @classmethod

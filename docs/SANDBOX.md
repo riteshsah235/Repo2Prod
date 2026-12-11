@@ -96,10 +96,12 @@ sandbox is configured in `render.yaml`:
 | Docker options | Services cannot pass `docker run` flags (capabilities, seccomp profiles) | The isolation tier is whatever Render's runtime allows. Run the self-test after the first deploy |
 | Scaling | One instance, no SSH, no one-off jobs | The worker stays embedded in the web service |
 
-If Render's runtime turns out to block user namespaces, the self-test says so and jobs are
-refused. Two choices then: accept the basic tier with `SANDBOX_ALLOW_WEAK_ISOLATION=true`
-(tests and boot checks lose localhost, installs are not contained), or run the worker on a
-host that gives it a VM or `CAP_SYS_ADMIN`, with `EMBEDDED_WORKER=false` on Render.
+Render's free runtime does block namespaces (checked on a real deploy in December 2026), so
+the self-test reports the basic tier and jobs are refused. Two choices then: accept the basic
+tier with `SANDBOX_ALLOW_WEAK_ISOLATION=true` (tests and boot checks lose localhost, so no run
+reaches Ready, and installs are not contained), or run the jobs on a standalone worker with
+the full sandbox and keep Render for the UI and API. The second is the recommended setup:
+see [WORKER.md](WORKER.md).
 
 ## Settings
 
@@ -108,10 +110,10 @@ host that gives it a VM or `CAP_SYS_ADMIN`, with `EMBEDDED_WORKER=false` on Rend
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for job commands; the server must run as root to switch to it |
 | `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse without) or `basic` |
 | `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier |
-| `SANDBOX_MEMORY_MB` | `2048` | Writable memory per process |
+| `SANDBOX_MEMORY_MB` | `4096` | Writable memory per process (V8 counts reserved address space, so Next.js builds need about 4 GB) |
 | `SANDBOX_TOTAL_MEMORY_MB` | `0` (off) | Resident memory of all sandbox processes together |
-| `SANDBOX_MAX_PROCESSES` | `512` | Processes of the sandbox user |
-| `SANDBOX_DISK_MB` | `3072` | Disk a job may use |
+| `SANDBOX_MAX_PROCESSES` | `2048` | Processes and threads of the sandbox user |
+| `SANDBOX_DISK_MB` | `10240` | Disk a job may use |
 | `SANDBOX_MAX_FILE_MB` | `1024` | Largest file a job may write |
 | `SANDBOX_MAX_OUTPUT_KB` | `1024` | Output kept per command |
 | `SANDBOX_EGRESS_ALLOW` | empty | Extra hosts installs may reach |

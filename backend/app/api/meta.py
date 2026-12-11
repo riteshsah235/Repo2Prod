@@ -28,7 +28,9 @@ def health(db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
 @router.get("/meta", response_model=Meta)
 def meta() -> Meta:
     s = get_settings()
-    sandbox = sandbox_status(s)
+    # With a standalone worker, jobs never run here; the worker's self-test reports its sandbox.
+    separate = {"worker": "separate", "ready": None}
+    sandbox = sandbox_status(s) if s.embedded_worker else separate
     return Meta(
         version=__version__,
         languages=supported_languages(),

@@ -50,6 +50,13 @@ SKIP_DIRS = {
     "coverage",
     "testdata",
     "__pycache__",
+    # framework build output (Next.js, Nuxt, SvelteKit, Turborepo, Vercel)
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vercel",
 }
 
 
@@ -359,6 +366,7 @@ class ServiceAdapter(LanguageAdapter):
             ):
                 record["deterministic"] = False
         rewritten = {s.value for s in ctx.secrets if s.value}
+        unstable: set[str] = set()
         for record in records:
             fn = self.functions[record["key"]]
             if not fn.params and not self.golden_without_args and record.get("ok"):
@@ -376,6 +384,12 @@ class ServiceAdapter(LanguageAdapter):
                     f"{ctx.log_prefix}`{fn.name}()` gives different results on each call, "
                     "so it has no golden test."
                 )
+            if not record.get("deterministic") and record.get("ok"):
+                unstable.add(record["key"])
+        for key in unstable:
+            # One call that changes between runs means the function reads time, randomness
+            # or shared state, so its other cases can drift in the HTTP service too.
+            self.functions[key].golden.clear()
         total = sum(len(fn.golden) for fn in self.functions)
         ctx.scorecard["golden_tests_recorded"] = total
         log(f"Recorded {total} golden cases from the original code")
