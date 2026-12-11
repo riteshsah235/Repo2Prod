@@ -10,6 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.adapters.base import LANGUAGE_BY_SUFFIX
 from app.config import Settings
 from app.pipeline.context import PipelineError
 
@@ -17,22 +18,9 @@ GITHUB_URL = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/"
     r"(?P<repo>[A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$"
 )
-SOURCE_SUFFIXES = {
-    ".py",
-    ".ipynb",
-    ".js",
-    ".jsx",
-    ".ts",
-    ".tsx",
-    ".go",
-    ".java",
-    ".kt",
-    ".rs",
-    ".rb",
-    ".php",
-    ".cs",
-    ".r",
-}
+# Every language Repo2Prod recognises, plus web pages (static sites) and build files.
+SOURCE_SUFFIXES = set(LANGUAGE_BY_SUFFIX) | {".html", ".htm", ".css", ".vue", ".svelte"}
+SOURCE_NAMES = {"Dockerfile", "Makefile", "CMakeLists.txt"}
 DATA_SUFFIXES = {
     ".csv",
     ".parquet",
@@ -166,7 +154,7 @@ def measure(root: Path) -> tuple[int, int, list[str]]:
             data_files.append(rel.as_posix())
             continue
         total += path.stat().st_size
-        if suffix in SOURCE_SUFFIXES:
+        if suffix in SOURCE_SUFFIXES or path.name in SOURCE_NAMES:
             sources += 1
     return total, sources, sorted(data_files)
 
@@ -202,5 +190,6 @@ def make_working_copy(src: Path, dest: Path) -> None:
     with exclude.open("a") as fh:
         fh.write(
             "\n.r2p/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\n.coverage\n"
-            "node_modules/\ntarget/\ncoverage/\n"
+            "node_modules/\ntarget/\ncoverage/\n/vendor/\n/build/\n/obj/\n/.build/\n/_build/\n"
+            "/deps/\n.dart_tool/\n"
         )

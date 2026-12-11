@@ -755,20 +755,28 @@ Guidance for AI coding agents and new contributors working on this repository.
             ]
         lines += ["## Run it", "", "```bash"]
         lines += [cmds[k] for k in ("install", "run") if k in cmds]
-        lines += ["```", "", "## Test", "", "```bash", cmds.get("test", ""), "```", ""]
+        lines += ["```", ""]
+        if cmds.get("test"):
+            lines += ["## Test", "", "```bash", cmds["test"], "```", ""]
+        if any(fn.golden for fn in self.functions):
+            lines += [
+                "The golden tests were recorded by running the original code, so a green run "
+                "means the behaviour is unchanged.",
+                "",
+            ]
         lines += [
-            "The golden tests were recorded by running the original code, so a green run means "
-            "the behaviour is unchanged.",
-            "",
             "## Deploy",
             "",
             "```bash",
             f"docker build -t {title.lower()} . && docker run -p 8080:8080 {title.lower()}",
             "```",
             "",
-            "`render.yaml` deploys it as a free Render web service (Docker runtime).",
-            "",
         ]
+        if (ctx.out_dir / "render.yaml").exists():
+            lines += [
+                "`render.yaml` deploys it as a free Render web service (Docker runtime).",
+                "",
+            ]
         if self.env_names:
             lines += [
                 "## Configuration",

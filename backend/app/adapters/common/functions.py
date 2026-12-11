@@ -100,7 +100,8 @@ def assign_routes(functions: list[FunctionSpec]) -> None:
     for fn in functions:
         clash = sum(1 for other in functions if other.name == fn.name) > 1
         leaf = re.split(r"[/.]", fn.module.removesuffix(".ts").removesuffix(".js"))[-1]
-        fn.route = f"/run/{kebab(leaf)}/{fn.name}" if clash else f"/run/{fn.name}"
+        name = fn.name.replace("::", "/").replace(".", "/")  # Ruby `Module.method`
+        fn.route = f"/run/{kebab(leaf)}/{name}" if clash else f"/run/{name}"
 
 
 def keep_golden(fn: FunctionSpec, record: dict[str, Any], rewritten: set[str]) -> bool:

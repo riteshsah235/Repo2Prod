@@ -7,7 +7,8 @@ spec = json.load(open(sys.argv[1]))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
 env = dict(os.environ, PORT=str(port), HOST="127.0.0.1", **spec.get("env", {}))
-proc = subprocess.Popen(spec["cmd"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+cmd = spec["cmd"] + ([str(port)] if spec.get("port_arg") else [])
+proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         start_new_session=True)
 
 

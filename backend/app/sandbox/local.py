@@ -43,6 +43,9 @@ _PASSTHROUGH_ENV = (
     "GOSUMDB",
     "npm_config_registry",
     "JAVA_HOME",
+    "RUSTUP_HOME",
+    "DOTNET_CLI_TELEMETRY_OPTOUT",
+    "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT",
 )
 _NETWORK_ENV = {"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"}
 # Toolchain caches live outside the workspace and are shared between jobs.
@@ -56,6 +59,13 @@ _CACHE_ENV = (
     "XDG_CONFIG_HOME",
     "XDG_CACHE_HOME",
     "GRADLE_USER_HOME",
+    "CARGO_HOME",
+    "BUNDLE_PATH",
+    "GEM_HOME",
+    "COMPOSER_HOME",
+    "NUGET_PACKAGES",
+    "MIX_HOME",
+    "HEX_HOME",
 )
 # JVM proxy settings ride on JAVA_TOOL_OPTIONS; only installs may use them.
 _INSTALL_ONLY_ENV = ("JAVA_TOOL_OPTIONS",)

@@ -25,9 +25,39 @@ def artifacts_dir(settings: Settings, job_id: str) -> Path:
 
 SCRATCH_DIRS = {".r2p", "__pycache__", ".pytest_cache", ".ruff_cache"}
 # Build output and installed packages: removed unless the original repo tracked them.
-BUILD_DIRS = {"node_modules", "target", "coverage"}
+BUILD_DIRS = {
+    "node_modules",
+    "target",
+    "coverage",
+    "vendor",
+    "build",
+    ".build",
+    "_build",
+    "deps",
+    ".dart_tool",
+}
 # Written under $HOME (the workspace) by toolchains; never part of a PR unless tracked.
-HOME_DIRS = {".config", ".cache", ".npm", ".m2", ".gradle", ".java", "go"}
+HOME_DIRS = {
+    ".config",
+    ".cache",
+    ".npm",
+    ".m2",
+    ".gradle",
+    ".java",
+    "go",
+    ".cargo",
+    ".rustup",
+    ".bundle",
+    ".gem",
+    ".composer",
+    ".mix",
+    ".hex",
+    ".nuget",
+    ".dotnet",
+    ".local",
+    ".pub-cache",
+    ".swiftpm",
+}
 
 
 def _stage_changes(out: Path, original: Path) -> None:
@@ -35,7 +65,11 @@ def _stage_changes(out: Path, original: Path) -> None:
         if not path.is_dir() or ".git" in path.relative_to(out).parts[:1]:
             continue
         rel = path.relative_to(out)
-        tool_dir = path.name in BUILD_DIRS | HOME_DIRS
+        tool_dir = path.name in BUILD_DIRS | HOME_DIRS or (
+            # .NET writes bin/ and obj/ next to each project file
+            path.name in {"bin", "obj"}
+            and any(path.parent.glob("*.csproj")) | any(path.parent.glob("*.fsproj"))
+        )
         if path.name in SCRATCH_DIRS or (tool_dir and not (original / rel).exists()):
             shutil.rmtree(path, ignore_errors=True)
     for leftover in out.rglob(".coverage"):

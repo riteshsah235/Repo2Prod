@@ -25,16 +25,35 @@ LANGUAGE_BY_SUFFIX = {
     ".kt": "Kotlin",
     ".kts": "Kotlin",
     ".scala": "Scala",
+    ".sc": "Scala",
     ".swift": "Swift",
     ".dart": "Dart",
     ".ex": "Elixir",
+    ".exs": "Elixir",
+    ".erl": "Erlang",
     ".c": "C",
+    ".h": "C",
+    ".cc": "C++",
     ".cpp": "C++",
+    ".cxx": "C++",
+    ".hpp": "C++",
     ".rs": "Rust",
     ".rb": "Ruby",
     ".php": "PHP",
     ".cs": "C#",
+    ".fs": "F#",
     ".r": "R",
+    ".hs": "Haskell",
+    ".lua": "Lua",
+    ".pl": "Perl",
+    ".pm": "Perl",
+    ".jl": "Julia",
+    ".zig": "Zig",
+    ".clj": "Clojure",
+    ".ml": "OCaml",
+    ".cr": "Crystal",
+    ".nim": "Nim",
+    ".sh": "Shell",
 }
 
 
@@ -73,7 +92,18 @@ class LanguageAdapter(ABC):
     def document(self, ctx: PipelineContext) -> None: ...
 
 
-IGNORED_DIRS = {"node_modules", "venv", ".venv", "vendor", "target", "dist", "build", "__pycache__"}
+IGNORED_DIRS = {
+    "node_modules",
+    "venv",
+    ".venv",
+    "vendor",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    "obj",
+    "_build",
+}
 
 
 def language_census(repo: Path) -> Counter[str]:
@@ -94,14 +124,41 @@ def registry() -> list[LanguageAdapter]:
     from app.adapters.go.adapter import GoAdapter
     from app.adapters.java.adapter import JavaAdapter
     from app.adapters.javascript.adapter import JavaScriptAdapter
+    from app.adapters.php.adapter import PhpAdapter
     from app.adapters.python.adapter import PythonAdapter
+    from app.adapters.ruby.adapter import RubyAdapter
+    from app.adapters.rust.adapter import RustAdapter
+    from app.adapters.universal.languages import (
+        CppAdapter,
+        CSharpAdapter,
+        DartAdapter,
+        ElixirAdapter,
+        KotlinAdapter,
+        ScalaAdapter,
+        SwiftAdapter,
+    )
 
-    return [PythonAdapter(), JavaScriptAdapter(), GoAdapter(), JavaAdapter()]
+    return [
+        PythonAdapter(),
+        JavaScriptAdapter(),
+        GoAdapter(),
+        JavaAdapter(),
+        RustAdapter(),
+        RubyAdapter(),
+        PhpAdapter(),
+        CSharpAdapter(),
+        KotlinAdapter(),
+        ScalaAdapter(),
+        SwiftAdapter(),
+        ElixirAdapter(),
+        DartAdapter(),
+        CppAdapter(),
+    ]
 
 
 def select_adapter(repo: Path) -> tuple[LanguageAdapter, str]:
-    """Pick one adapter, one per sub-project for mixed repos, or the readiness report."""
-    from app.adapters.generic import ReadinessReportAdapter
+    """One adapter, one per sub-project for mixed repos, or the generic fallback."""
+    from app.adapters.generic import GenericAdapter
     from app.adapters.mixed import MixedRepoAdapter, find_parts
 
     parts = find_parts(repo)
@@ -111,27 +168,35 @@ def select_adapter(repo: Path) -> tuple[LanguageAdapter, str]:
     scored = sorted(((a.detect(repo), a) for a in registry()), key=lambda t: t[0], reverse=True)
     if scored and scored[0][0] >= 0.3:
         return scored[0][1], scored[0][1].display_name
-    census = language_census(repo)
-    language = census.most_common(1)[0][0] if census else "Unknown"
-    return ReadinessReportAdapter(language), language
+    fallback = GenericAdapter.for_repo(repo)
+    return fallback, fallback.display_name
 
 
-# Rollout status: "stable" has been the default since v0.1.0; "beta" is new in v0.2.0 and
-# verified end to end on demo repos; "report" gets a readiness-report Draft PR for now.
+# Rollout status: "stable" has been the default since v0.1.0; "beta" is verified end to end on
+# demo repos; "build" languages are built, tested, booted and containerised with their own
+# toolchain (functions are not wrapped); "any" covers everything else.
 LANGUAGES = [
     {"name": "Python + Jupyter", "status": "stable", "detail": "FastAPI service, pytest"},
     {"name": "JavaScript / TypeScript", "status": "beta", "detail": "node:http service, node:test"},
     {"name": "Go", "status": "beta", "detail": "net/http service, go test"},
     {"name": "Java", "status": "beta", "detail": "JDK HttpServer, JUnit 5, Maven"},
+    {"name": "Rust", "status": "beta", "detail": "std-only HTTP service, cargo test"},
+    {"name": "Ruby", "status": "beta", "detail": "stdlib HTTP service, minitest"},
+    {"name": "PHP", "status": "beta", "detail": "built-in router, FrankenPHP image"},
     {
         "name": "Mixed repos",
         "status": "beta",
         "detail": "one adapter per folder, docker compose",
     },
     {
-        "name": "Kotlin, Rust, Ruby, PHP, C#",
-        "status": "report",
-        "detail": "readiness report as a Draft PR",
+        "name": "C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++",
+        "status": "build",
+        "detail": "build, test, boot, Dockerfile and CI",
+    },
+    {
+        "name": "Static sites, any Dockerfile, every other language",
+        "status": "any",
+        "detail": "nginx image, CI, or a starter Dockerfile and report",
     },
 ]
 

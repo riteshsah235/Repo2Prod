@@ -26,16 +26,29 @@ MANIFESTS: dict[str, str] = {
     "pyproject.toml": "python",
     "requirements.txt": "python",
     "setup.py": "python",
-    "Cargo.toml": "Rust",
-    "Gemfile": "Ruby",
-    "composer.json": "PHP",
-    "mix.exs": "Elixir",
+    "Cargo.toml": "rust",
+    "Gemfile": "ruby",
+    "composer.json": "php",
+    "mix.exs": "elixir",
+    "build.sbt": "scala",
+    "Package.swift": "swift",
+    "pubspec.yaml": "dart",
+    "CMakeLists.txt": "cpp",
 }
 KIND_LANGUAGES = {
     "javascript": {"JavaScript", "TypeScript"},
     "go": {"Go"},
     "java": {"Java", "Kotlin"},
     "python": {"Python"},
+    "rust": {"Rust"},
+    "ruby": {"Ruby"},
+    "php": {"PHP"},
+    "csharp": {"C#", "F#"},
+    "elixir": {"Elixir"},
+    "scala": {"Scala"},
+    "swift": {"Swift"},
+    "dart": {"Dart"},
+    "cpp": {"C", "C++"},
 }
 NOT_PARTS = {"docs", "doc", "examples", "scripts", "tools", ".github", "test", "tests"}
 SUM_FIELDS = (
@@ -60,11 +73,14 @@ MEAN_FIELDS = (
 
 def _kind_of(folder: Path) -> str | None:
     kinds = {kind for name, kind in MANIFESTS.items() if (folder / name).is_file()}
-    if any(folder.glob("*.csproj")):
-        kinds.add("C#")
+    if any(folder.glob("*.csproj")) or any(folder.glob("*.fsproj")) or any(folder.glob("*.sln")):
+        kinds.add("csharp")
+    census = language_census(folder)
+    if "java" in kinds and census.get("Kotlin", 0) > census.get("Java", 0):
+        kinds = (kinds - {"java"}) | {"kotlin"}
     if len(kinds) <= 1:
         return next(iter(kinds), None)
-    census = language_census(folder)  # e.g. package.json for tooling next to pyproject.toml
+    # e.g. package.json for tooling next to pyproject.toml
     return max(
         kinds,
         key=lambda k: sum(census.get(lang, 0) for lang in KIND_LANGUAGES.get(k, {k})),
@@ -88,16 +104,30 @@ def find_parts(repo: Path) -> list[tuple[str, str]]:
 
 def _make(kind: str, folder: Path) -> LanguageAdapter:
     from app.adapters.base import registry
-    from app.adapters.generic import ReadinessReportAdapter
+    from app.adapters.generic import GenericAdapter
 
     for adapter in registry():
         if adapter.name == kind:
             return adapter
-    census = language_census(folder)
-    return ReadinessReportAdapter(census.most_common(1)[0][0] if census else kind)
+    return GenericAdapter.for_repo(folder)
 
 
-SHORT = {"python": "Python", "javascript": "JS/TS", "go": "Go", "java": "Java"}
+SHORT = {
+    "python": "Python",
+    "javascript": "JS/TS",
+    "go": "Go",
+    "java": "Java",
+    "rust": "Rust",
+    "ruby": "Ruby",
+    "php": "PHP",
+    "csharp": "C#",
+    "kotlin": "Kotlin",
+    "scala": "Scala",
+    "swift": "Swift",
+    "elixir": "Elixir",
+    "dart": "Dart",
+    "cpp": "C/C++",
+}
 
 
 class MixedRepoAdapter(LanguageAdapter):
@@ -134,7 +164,7 @@ class MixedRepoAdapter(LanguageAdapter):
 
     # -------------------------------------------------------------------- stages
     def analyze(self, ctx: PipelineContext) -> None:
-        from app.adapters.generic import ReadinessReportAdapter
+        from app.adapters.generic import GenericAdapter
 
         for part, kind in self.kinds.items():
             adapter = _make(kind, ctx.repo_dir / part)
@@ -146,7 +176,7 @@ class MixedRepoAdapter(LanguageAdapter):
                 emit(ctx.job_id, "ANALYZING", f"[{part}] {exc}", level="warning")
                 ctx.notes.append(f"`{part}/` could not be handled ({exc}); it got a report.")
                 census = language_census(ctx.repo_dir / part)
-                adapter = ReadinessReportAdapter(census.most_common(1)[0][0] if census else kind)
+                adapter = GenericAdapter(census.most_common(1)[0][0] if census else kind)
                 adapter.analyze(child)
             self.adapters[part] = adapter
         ctx.analysis["parts"] = [
@@ -287,6 +317,15 @@ class MixedRepoAdapter(LanguageAdapter):
                     f"cache: npm\n          cache-dependency-path: {part}/package-lock.json\n",
                 )
                 text = text.replace("go-version-file: go.mod", f"go-version-file: {part}/go.mod")
+                text = text.replace(
+                    "      - uses: Swatinem/rust-cache@v2\n",
+                    "      - uses: Swatinem/rust-cache@v2\n"
+                    f"        with:\n          workspaces: {part}\n",
+                )
+                text = text.replace(
+                    "          bundler-cache: true\n",
+                    f"          bundler-cache: true\n          working-directory: {part}\n",
+                )
                 target = out / ".github" / "workflows" / f"ci-{part}.yml"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text)

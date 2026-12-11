@@ -13,11 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests.sample_repos import (
     make_go_repo,
+    make_haskell_repo,
     make_java_repo,
     make_messy_repo,
     make_mixed_repo,
     make_node_service_repo,
+    make_php_repo,
+    make_ruby_repo,
     make_rust_repo,
+    make_static_site_repo,
     make_ts_repo,
 )
 
@@ -28,7 +32,11 @@ DEMOS = {
     "textkit-go": make_go_repo,  # Go module
     "geometry-java": make_java_repo,  # plain Java sources
     "mixed-stack": make_mixed_repo,  # Python api/ + TypeScript web/
-    "rust-cli": make_rust_repo,  # no adapter yet: readiness report
+    "stats-rust": make_rust_repo,  # Rust library crate
+    "pricing-ruby": make_ruby_repo,  # plain Ruby functions
+    "geometry-php": make_php_repo,  # typed PHP functions
+    "landing-site": make_static_site_repo,  # static HTML/CSS
+    "hello-haskell": make_haskell_repo,  # no adapter: starter Dockerfile + report
 }
 
 

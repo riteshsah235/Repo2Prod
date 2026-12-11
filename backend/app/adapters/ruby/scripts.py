@@ -1,0 +1,231 @@
+"""Ruby programs Repo2Prod runs inside the sandbox, and the service it generates."""
+
+INTROSPECT_RB = r"""
+require 'json'
+files = JSON.parse(File.read('.r2p/rb-files.json'))
+found = []
+seen = {}
+def r2p_quiet
+  out, err = $stdout, $stderr
+  $stdout = File.open(File::NULL, 'w')
+  $stderr = File.open(File::NULL, 'w')
+  yield
+ensure
+  $stdout, $stderr = out, err
+end
+files.each do |file|
+  before = Object.private_instance_methods(false) + Object.public_instance_methods(false)
+  consts = Object.constants
+  begin
+    r2p_quiet { require File.expand_path(file) }
+  rescue Exception => e
+    found << { 'file' => file, 'error' => "#{e.class}: #{e.message}"[0, 300] }
+    next
+  end
+  (Object.private_instance_methods(false) + Object.public_instance_methods(false) - before).each do |m|
+    meth = Object.instance_method(m)
+    src = meth.source_location
+    next unless src && File.expand_path(src[0]) == File.expand_path(file)
+    found << { 'file' => file, 'owner' => nil, 'name' => m.to_s, 'params' => meth.parameters, 'line' => src[1] }
+  end
+  (Object.constants - consts).each do |c|
+    mod = begin
+      Object.const_get(c)
+    rescue StandardError
+      next
+    end
+    next unless mod.is_a?(Module)
+    mod.singleton_methods(false).each do |m|
+      meth = mod.method(m)
+      src = meth.source_location
+      next unless src && File.expand_path(src[0]) == File.expand_path(file)
+      key = "#{c}.#{m}"
+      next if seen[key]
+      seen[key] = true
+      found << { 'file' => file, 'owner' => c.to_s, 'name' => m.to_s, 'params' => meth.parameters, 'line' => src[1] }
+    end
+  end
+end
+File.write('.r2p/rb-functions.json', JSON.generate(found))
+"""
+
+# Shared by the harness, the golden tests and the service: plain JSON values only.
+NORM_RB = r"""
+class R2pUnrecordable < StandardError; end
+
+def r2p_norm(value, depth = 0)
+  raise R2pUnrecordable, 'too deep' if depth > 20
+  case value
+  when nil, true, false, String, Integer then value
+  when Float
+    raise R2pUnrecordable, 'non-finite number' unless value.finite?
+    value
+  when Symbol then value.to_s
+  when Array then value.map { |v| r2p_norm(v, depth + 1) }
+  when Hash
+    value.each_with_object({}) { |(k, v), h| h[k.to_s] = r2p_norm(v, depth + 1) }
+  else
+    if value.respond_to?(:to_h) && !value.is_a?(Struct)
+      r2p_norm(value.to_h, depth + 1)
+    elsif value.is_a?(Struct)
+      r2p_norm(value.to_h, depth + 1)
+    else
+      raise R2pUnrecordable, "cannot record a #{value.class}"
+    end
+  end
+end
+
+def r2p_call(target, name, args, kwargs)
+  receiver = target ? Object.const_get(target) : self
+  if kwargs.empty?
+    receiver.send(name, *args)
+  else
+    receiver.send(name, *args, **kwargs.transform_keys(&:to_sym))
+  end
+end
+"""
+
+HARNESS_RB = r"""
+require 'json'
+__NORM__
+cases = JSON.parse(File.read('.r2p/cases.json'))
+out = []
+loaded = {}
+cases.each do |c|
+  record = c.dup
+  begin
+    unless loaded[c['file']]
+      saved = $stdout
+      $stdout = File.open(File::NULL, 'w')
+      begin
+        require File.expand_path(c['file'])
+      ensure
+        $stdout = saved
+      end
+      loaded[c['file']] = true
+    end
+  rescue Exception => e
+    out << record.merge('ok' => false, 'crashed' => true, 'error' => 'LoadError', 'message' => e.message[0, 200])
+    next
+  end
+  args = c['order'].map { |p| Marshal.load(Marshal.dump(c['args'][p])) }
+  kwargs = c['keywords'].to_h { |p| [p, Marshal.load(Marshal.dump(c['args'][p]))] }
+  begin
+    saved = $stdout
+    $stdout = File.open(File::NULL, 'w')
+    first = r2p_norm(r2p_call(c['owner'], c['func'], args, kwargs))
+    args2 = c['order'].map { |p| Marshal.load(Marshal.dump(c['args'][p])) }
+    second = r2p_norm(r2p_call(c['owner'], c['func'], args2, kwargs))
+    $stdout = saved
+    record.merge!('ok' => true, 'result' => first, 'deterministic' => JSON.generate(first) == JSON.generate(second))
+  rescue R2pUnrecordable => e
+    $stdout = saved
+    record.merge!('ok' => false, 'crashed' => true, 'error' => 'Unrecordable', 'message' => e.message)
+  rescue Exception => e
+    $stdout = saved
+    record.merge!('ok' => false, 'error' => e.class.name, 'message' => e.message.to_s[0, 200])
+  end
+  out << record
+end
+File.write('.r2p/golden.json', JSON.generate(out))
+puts "#{out.count { |r| r['ok'] }}/#{out.size} calls returned a value"
+"""
+
+CLOSE_RB = r"""
+  def assert_r2p(expected, actual)
+    if expected.is_a?(Float) || (expected.is_a?(Integer) && actual.is_a?(Float))
+      assert_in_delta expected, actual, 1e-9 * [1.0, expected.abs].max
+    elsif expected.is_a?(Array)
+      assert_kind_of Array, actual
+      assert_equal expected.size, actual.size
+      expected.each_with_index { |e, i| assert_r2p(e, actual[i]) }
+    elsif expected.is_a?(Hash)
+      assert_kind_of Hash, actual
+      assert_equal expected.keys.sort, actual.keys.sort
+      expected.each { |k, v| assert_r2p(v, actual[k]) }
+    elsif expected.nil?
+      assert_nil actual
+    else
+      assert_equal expected, actual
+    end
+  end
+"""
+
+SERVICE_RB = r"""# HTTP service generated by Repo2Prod. Ruby standard library only (socket + json).
+# Each POST /run/<function> route calls one function from the original code with the JSON
+# body as its arguments; GET /health is the liveness check. The port comes from $PORT.
+require 'json'
+require 'socket'
+__REQUIRES__
+
+module Repo2ProdService
+  MAX_BODY = 1_000_000
+__NORM__
+  module_function :r2p_norm, :r2p_call
+
+  ROUTES = {
+__ROUTES__
+  }.freeze
+
+  def self.handle(method, path, body)
+    return [200, { 'status' => 'ok' }] if path == '/health'
+
+    route = ROUTES[path]
+    return [404, { 'error' => 'not found' }] unless route
+    return [405, { 'error' => 'use POST with a JSON body' }] unless method == 'POST'
+
+    begin
+      input = body.to_s.strip.empty? ? {} : JSON.parse(body)
+    rescue JSON::ParserError
+      return [400, { 'error' => 'the body must be a JSON object' }]
+    end
+    return [400, { 'error' => 'the body must be a JSON object' }] unless input.is_a?(Hash)
+
+    missing = route[:required] - input.keys
+    return [400, { 'error' => "missing fields: #{missing.join(', ')}" }] unless missing.empty?
+
+    args = route[:params].select { |p| input.key?(p) }.map { |p| input[p] }
+    kwargs = route[:keywords].select { |p| input.key?(p) }.to_h { |p| [p, input[p]] }
+    [200, { 'result' => r2p_norm(r2p_call(route[:owner], route[:func], args, kwargs)) }]
+  rescue StandardError => e
+    [400, { 'error' => e.message.to_s }]
+  end
+
+  REASONS = { 200 => 'OK', 400 => 'Bad Request', 404 => 'Not Found', 405 => 'Method Not Allowed',
+              413 => 'Payload Too Large', 500 => 'Internal Server Error' }.freeze
+
+  def self.serve(client)
+    request_line = client.gets.to_s
+    method, target = request_line.split(' ')
+    path = target.to_s.split('?').first || '/'
+    length = 0
+    while (line = client.gets) && line != "\r\n"
+      name, value = line.split(':', 2)
+      length = value.to_i if name.to_s.casecmp('content-length').zero?
+    end
+    status, payload =
+      if length > MAX_BODY
+        [413, { 'error' => 'body too large' }]
+      else
+        handle(method, path, length.positive? ? client.read(length) : '')
+      end
+    text = JSON.generate(payload)
+    client.write("HTTP/1.1 #{status} #{REASONS.fetch(status, 'Error')}\r\n" \
+                 "Content-Type: application/json\r\nContent-Length: #{text.bytesize}\r\n" \
+                 "Connection: close\r\n\r\n#{text}")
+  rescue StandardError
+    nil
+  ensure
+    client.close
+  end
+
+  def self.start
+    port = Integer(ENV.fetch('PORT', '8080'))
+    server = TCPServer.new(ENV.fetch('HOST', '0.0.0.0'), port)
+    puts "listening on http://localhost:#{port}"
+    loop { Thread.new(server.accept) { |client| serve(client) } }
+  end
+end
+
+Repo2ProdService.start if $PROGRAM_NAME == __FILE__
+"""

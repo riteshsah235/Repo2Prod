@@ -16,6 +16,8 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app.adapters.base import LANGUAGE_BY_SUFFIX
+
 RULES: list[tuple[str, re.Pattern[str]]] = [
     ("ANTHROPIC_API_KEY", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
     ("OPENAI_API_KEY", re.compile(r"sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")),
@@ -70,7 +72,20 @@ TEXT_SUFFIXES = {
     ".cs",
     ".r",
     ".sql",
+    # every source language Repo2Prod recognises, plus common config and markup files
+    *LANGUAGE_BY_SUFFIX,
+    ".xml",
+    ".properties",
+    ".gradle",
+    ".config",
+    ".conf",
+    ".html",
+    ".vue",
+    ".svelte",
+    ".tf",
+    ".tfvars",
 }
+SECRET_FILE_NAMES = {"Dockerfile", "docker-compose.yml", "compose.yaml", "Makefile"}
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
 PLACEHOLDERS = re.compile(
     r"(?i)^(?:x+|your[_-]?|changeme|example|placeholder|dummy|test|<.*>|\$\{.*\}|\*+)"
@@ -126,7 +141,11 @@ def _iter_files(root: Path):
             continue
         if (
             path.is_file()
-            and (path.suffix.lower() in TEXT_SUFFIXES or path.name.startswith(".env"))
+            and (
+                path.suffix.lower() in TEXT_SUFFIXES
+                or path.name.startswith(".env")
+                or path.name in SECRET_FILE_NAMES
+            )
             and path.stat().st_size <= 2_000_000
         ):
             yield path
