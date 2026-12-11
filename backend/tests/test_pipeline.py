@@ -116,7 +116,7 @@ def test_existing_node_server_is_hardened_in_place(tmp_path, isolated_settings):
     files = _files(isolated_settings, job)
     assert ".listen(process.env.PORT || 3000" in files["index.js"]
     assert "process.env.OPENAI_API_KEY" in files["index.js"]
-    assert "summarize" in files["tests/repo2prod/golden.test.mjs"]
+    assert "summarize" in files["repo2prod/golden.check.mjs"]
     assert '"node", "index.js"' in files["Dockerfile"].replace("[", "").replace("]", "")
 
 

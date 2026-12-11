@@ -6,7 +6,7 @@ import json
 import textwrap
 from typing import Any
 
-from app.adapters.python.characterize import EndpointSpec
+from app.adapters.python.characterize import EndpointSpec, disambiguate
 
 UV_IMAGE = "ghcr.io/astral-sh/uv:0.11"
 
@@ -56,12 +56,13 @@ def env_example(fields: dict[str, str]) -> str:
 
 # ---------------------------------------------------------------------------------- API
 def schemas_py(endpoints: list[EndpointSpec]) -> str:
+    disambiguate(endpoints)
     out = [
         '"""Request and response models for the generated API."""',
         "",
         "from typing import Any",
         "",
-        "from pydantic import BaseModel, ConfigDict",
+        "from pydantic import BaseModel, ConfigDict, Field",
         "",
         "",
         "class RunResponse(BaseModel):",
@@ -80,11 +81,33 @@ def schemas_py(endpoints: list[EndpointSpec]) -> str:
         if ep.fields:
             out.append("")
         for name, typ, default in ep.fields:
-            out.append(f"    {name}: {typ}" + (f" = {default}" if default is not None else ""))
-    return "\n".join(out) + "\n"
+            attr = _field_attr(name)
+            if attr != name:  # pydantic hides _private names and reserves BaseModel's own
+                value = (
+                    f"Field({default}, alias={name!r})"
+                    if default is not None
+                    else (f"Field(alias={name!r})")
+                )
+                out.append(f"    {attr}: {typ} = {value}")
+            else:
+                out.append(f"    {name}: {typ}" + (f" = {default}" if default is not None else ""))
+    text = "\n".join(out) + "\n"
+    if "Field(" not in text:
+        text = text.replace("ConfigDict, Field\n", "ConfigDict\n", 1)
+    return text
+
+
+_RESERVED = {"json", "dict", "copy", "schema", "schema_json", "construct", "validate", "fields"}
+
+
+def _field_attr(name: str) -> str:
+    if name.startswith("_") or name.startswith("model_") or name in _RESERVED:
+        return "field_" + name.lstrip("_")
+    return name
 
 
 def main_py(title: str, endpoints: list[EndpointSpec]) -> str:
+    disambiguate(endpoints)
     modules = sorted({ep.module for ep in endpoints})
     aliases = {m: m.replace(".", "_") + "_module" for m in modules}
     imports = [f"import {m} as {aliases[m]}" for m in modules]
@@ -94,7 +117,7 @@ def main_py(title: str, endpoints: list[EndpointSpec]) -> str:
     for ep in endpoints:
         route = route_for(ep, endpoints)
         doc = (ep.doc or f"Run {ep.func}() from {ep.module}.").replace('"""', "'")
-        call = f"{aliases[ep.module]}.{ep.func}(**body.model_dump())"
+        call = f"{aliases[ep.module]}.{ep.func}(**body.model_dump(by_alias=True))"
         decorators = [f'@app.post("{route}", response_model=RunResponse, tags=["{ep.module}"])']
         if len(predict_targets) == 1 and ep is predict_targets[0]:
             decorators.append('@app.post("/predict", response_model=RunResponse, tags=["predict"])')

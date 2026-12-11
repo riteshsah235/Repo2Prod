@@ -71,10 +71,22 @@ class EndpointSpec:
     fields: list[tuple[str, str, str | None]]  # (name, type, default repr or None)
     cases: list[dict[str, Any]] = field(default_factory=list)
     golden: list[dict[str, Any]] = field(default_factory=list)
+    model_prefix: str = ""  # set when two modules expose a function with the same name
 
     @property
     def model_name(self) -> str:
-        return "".join(part.capitalize() for part in self.func.split("_") if part) + "Request"
+        words = [*self.model_prefix.split("_"), *self.func.split("_")]
+        return "".join(part[:1].upper() + part[1:] for part in words if part) + "Request"
+
+
+def disambiguate(endpoints: list[EndpointSpec]) -> None:
+    """Give same-named functions from different modules distinct request model names."""
+    counts: dict[str, int] = {}
+    for ep in endpoints:
+        counts[ep.func] = counts.get(ep.func, 0) + 1
+    for ep in endpoints:
+        if counts[ep.func] > 1:
+            ep.model_prefix = re.sub(r"[^A-Za-z0-9]+", "_", ep.module)
 
 
 def normalise_type(annotation: str | None) -> str | None:
@@ -97,11 +109,16 @@ def normalise_type(annotation: str | None) -> str | None:
     return ann.replace(",", ", ")
 
 
+CLI_NAMES = {"main", "cli", "parse_args", "run_cli", "entrypoint", "entry_point", "command_line"}
+
+
 def exposable(fn: FunctionInfo) -> tuple[bool, str, list[tuple[str, str, str | None]]]:
     if fn.name.startswith("_"):
         return False, "private helper", []
     if fn.is_async:
         return False, "async functions are not wrapped yet", []
+    if fn.name in CLI_NAMES or any(p.name == "argv" for p in fn.params):
+        return False, "command-line entry point (reads arguments, may exit)", []
     fields: list[tuple[str, str, str | None]] = []
     for p in fn.params:
         if p.name in RESERVED_FIELDS or keyword.iskeyword(p.name):
@@ -195,13 +212,19 @@ for case in cases:
         modules[case["original_module"]] = mod
         fn = getattr(mod, case["func"])
         signal.alarm(10)
-        first = norm(fn(**case["args"]))
-        second = norm(fn(**case["args"]))
+        first_raw = fn(**case["args"])
+        second_raw = fn(**case["args"])
         signal.alarm(0)
-        record.update(ok=True, result=first, deterministic=first == second)
     except BaseException as exc:  # noqa: BLE001 - user code may raise anything
         signal.alarm(0)
         record.update(ok=False, error=type(exc).__name__, message=str(exc)[:300])
+        out.append(record)
+        continue
+    try:
+        first, second = norm(first_raw), norm(second_raw)
+        record.update(ok=True, result=first, deterministic=first == second)
+    except BaseException as exc:  # noqa: BLE001 - a result JSON cannot hold (bytes, objects)
+        record.update(ok=False, error="Unrecordable", message=str(exc)[:300])
     out.append(record)
 json.dump(out, open(".r2p/golden.json", "w"))
 print(f"recorded {sum(1 for r in out if r.get('ok'))} of {len(out)} cases")

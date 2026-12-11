@@ -1,0 +1,59 @@
+# Real-repo benchmark: public repositories, pinned to a commit so runs are comparable.
+# Format: <language group> | <owner/repo> | <commit>
+Python | un33k/python-slugify | 1993bc32d58d5ef1d4dcd3aaf740369c9671cdb2
+Python | pallets/itsdangerous | 672971d66a2ef9f85151e53283113f33d642dabd
+Python | python-humanize/humanize | 4816b4628454a575df508c6b4e2eecd6fe47803b
+Python | sloria/environs | 0ab445eb630c37558277caa58db9c339786afd0c
+Python | jd/tenacity | 72a0d432ffbd14ef7f5d8d41798a3c296db53cfd
+Python | carpedm20/emoji | d5d59d591f8590ada989f0bdf31603b3fe84e103
+Python | jpadilla/pyjwt | 0d231bfe088fc9af9a102ad04533daa50cbb2ac5
+Python | pytest-dev/pluggy | 463c151ec8625a30bfe5b6c53be1f7e1d88e6dac
+Python | theskumar/python-dotenv | 4fbc6ff07215367ece731006855e732d1405992c
+Python | tartley/colorama | 841634ed2a0da5d5ac2d867db533da8131266cb2
+Python | pallets/markupsafe | 4e111271b1494995708a9e878a10829b5e10c7ba
+Python | hynek/structlog | 41cbe4d57059553215429c03c0b879a4a1c0cdef
+Python | karpathy/micrograd | 7bc720e951fe422b8f8814aa5aa1b64121d26b4c
+Python | jakevdp/sklearn_tutorial | 5098cee2a638c56c311aca0c18987e407fe127fd
+Python | miguelgrinberg/REST-tutorial | eefcd127cf41d90f05919f0fd6f6ce20b48eb561
+Python | heroku/python-getting-started | e6575ed49cc08a4ba0fb9e2dff2eb1289eae86cd
+JavaScript / TypeScript | sindresorhus/slugify | 99b35c2b0d6ccfad2b96ba9ce6997c6365b9a4b7
+JavaScript / TypeScript | sindresorhus/p-limit | a8a6fbec4e0e866d6d779b10889bb4f5567e70eb
+JavaScript / TypeScript | sindresorhus/escape-string-regexp | a7f7dabaf336bda98d2166848af15d9168b10bcf
+JavaScript / TypeScript | lukeed/clsx | 925494cf31bcd97d3337aacd34e659e80cae7fe2
+JavaScript / TypeScript | lukeed/kleur | fa3454483899ddab550d08c18c028e6db1aab0e5
+JavaScript / TypeScript | ai/nanoid | ad8bc48da1da1e07398c8ad830c9020f6a8d10d2
+JavaScript / TypeScript | jonschlinkert/is-number | 98e8ff1da1a89f93d1397a24d7413ed15421c139
+JavaScript / TypeScript | expressjs/cors | 5317ebe670db2aaebc1d496eb5d33493deefb3ed
+JavaScript / TypeScript | chalk/chalk | 72110019e147683f60e13fa0ff5c14a0c27cd9fe
+JavaScript / TypeScript | developit/mitt | 6b41670516ed8e8b738612f60491995470aa63b3
+JavaScript / TypeScript | lukeed/dequal | 37c21f675c1f538f2d4b63ebf19a161411e7a5fd
+JavaScript / TypeScript | heroku/node-js-getting-started | 8225dc9aa2da5bf03c63b97bf7a05ca9ff3aeb37
+Go | google/uuid | 2d3c2a9cc518326daf99a383f07c4d3c44317e4d
+Go | pkg/errors | 87f8819acf6dc28bf5d3c14b334268236d686f48
+Go | fatih/color | 820c6ebc21b06a3a5328297d556a87f91556e577
+Go | joho/godotenv | 97a2850142438b3c357c1d3439e325181afdcc1d
+Go | gorilla/mux | db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265
+Go | rs/xid | 34d39051ca0d70f40a8cd8c5491ef835e624b71d
+Go | spf13/cast | d8e892d16caba3fc13f781dcf4b3f4dd8976999c
+Go | heroku/go-getting-started | 3a914bfe0d79451d4f7506ef041d3fe0a94fd97c
+Java | square/javapoet | b9017a9503b76e11b4ad4c1a9f050e2d29112cb0
+Java | skyscreamer/JSONassert | e81c16c59ce0860f97a65d871589ab2337370c4b
+Java | FasterXML/jackson-annotations | 4cffc45fdd1a41e2f57a3919e2451a02334dc83a
+Java | apache/commons-cli | 620582c3e8a5d8545651f283cdbde49bd75176d8
+Java | spring-projects/spring-petclinic | 1a87d2987d2cb7bd4247859db286b068cad1c40c
+Java | google/compile-testing | 91ffb1dd86c146949df1d51b5da04cca17e03f41
+Kotlin | michaelbull/kotlin-result | aed7438b2bd92adc704b5022e64cddf263e38800
+Kotlin | Kotlin/kotlinx-cli | 32112b630b3f1e01c2b446173410be895d456e5e
+Rust | dtolnay/itoa | 9339ca99a43c550b5ee36e2afe524d1c90413461
+Rust | seanmonstar/num_cpus | 474977ee4ae9d05a6bf7d997f422782997c1f4b4
+Rust | dtolnay/anyhow | d31ea48146d747359f550c4df79914b9c75aeefe
+Rust | rust-lang-nursery/lazy-static.rs | 4c1b9a170c157d679592e2682b13cc780c1db814
+Ruby | dry-rb/dry-inflector | c144e9ac5b27849d39e7132a85173149c00e8b13
+Ruby | piotrmurach/tty-color | e2410967c13e0d3e2297456db22495cb246b22f5
+Ruby | jnunemaker/crack | 2169fc5044fe76f6153b8cfe2b321cef5922c547
+Ruby | rack/rack-test | b3bfdbc79e6e69eb4e63994ec7d1e15130680054
+Ruby | ruby/ostruct | 1ac05159eb8ebdcec85b66f19fb86e2e34547821
+PHP | vlucas/phpdotenv | ba37876e98122ca15151247ce1187d20ee8bf4e0
+PHP | symfony/polyfill-ctype | 141046a8f9477948ff284fa65be2095baafb94f2
+PHP | php-fig/log | f16e1d5863e37f8d8c2a01719f5b34baa2b714d3
+PHP | slimphp/Slim-Skeleton | 0ef01549870b3234a3a9f602904a39c3ed73f44c

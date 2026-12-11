@@ -5,6 +5,8 @@ from __future__ import annotations
 IMPORT_TO_PYPI: dict[str, str] = {
     "cv2": "opencv-python-headless",
     "sklearn": "scikit-learn",
+    "mpl_toolkits": "matplotlib",
+    "pylab": "matplotlib",
     "skimage": "scikit-image",
     "PIL": "Pillow",
     "yaml": "PyYAML",

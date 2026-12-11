@@ -60,11 +60,41 @@ FRAMEWORKS = {
 JUNIT = "5.11.4"
 SUREFIRE = "3.5.2"
 JACOCO = "org.jacoco:jacoco-maven-plugin:0.8.12"
+STYLE_CHECK_SKIPS = (
+    "rat.skip",
+    "checkstyle.skip",
+    "spotless.check.skip",
+    "pmd.skip",
+    "cpd.skip",
+    "spotbugs.skip",
+    "japicmp.skip",
+    "revapi.skip",
+    "animal.sniffer.skip",
+    "license.skip",
+    "maven.javadoc.skip",
+)
 OFFLINE_MISS = re.compile(
     r"offline|Could not resolve|Cannot access|has not been downloaded|Could not find artifact"
     r"|Plugin .* could not be resolved|Non-resolvable",
     re.I,
 )
+
+
+def project_child_close(pom: str, tag: str) -> int | None:
+    """Offset of ``</tag>`` for the element that is a direct child of <project>."""
+    clean = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group()), pom, flags=re.S)
+    depth = 0
+    for m in re.finditer(r"<(/?)([A-Za-z][\w.-]*)[^>]*?(/?)>", clean):
+        closing, name, selfclosing = m.group(1), m.group(2), m.group(3)
+        if selfclosing or name.startswith("?"):
+            continue
+        if closing:
+            depth -= 1
+            if depth == 1 and name == tag:
+                return m.start()
+        else:
+            depth += 1
+    return None
 
 
 class JavaAdapter(ServiceAdapter):
@@ -124,7 +154,10 @@ class JavaAdapter(ServiceAdapter):
 
     def _mvn_base(self, ctx: PipelineContext) -> list[str]:
         repo = self.tool_env(ctx)["R2P_MAVEN_REPO"]
-        return ["mvn", "-B", "--no-transfer-progress", f"-Dmaven.repo.local={repo}"]
+        # The project's own style and licence checks would flag the generated files, which
+        # carry no licence header and follow Repo2Prod's style; they are not behaviour.
+        skips = [f"-D{name}=true" for name in STYLE_CHECK_SKIPS]
+        return ["mvn", "-B", "--no-transfer-progress", f"-Dmaven.repo.local={repo}", *skips]
 
     def mvn(self, ctx: PipelineContext, args: list[str], timeout: int = 400) -> CommandResult:
         """Run Maven offline first; go online only when something is not in the cache yet."""
@@ -394,12 +427,10 @@ class JavaAdapter(ServiceAdapter):
                 f"      <artifactId>junit-jupiter</artifactId>\n      <version>{JUNIT}</version>\n"
                 "      <scope>test</scope>\n    </dependency>\n"
             )
-            stripped = re.sub(
-                r"<dependencyManagement>.*?</dependencyManagement>", "", text, flags=re.S
-            )
-            if re.search(r"<dependencies>", stripped):
-                # insert into the project-level <dependencies>, not dependencyManagement's
-                idx = text.rfind("</dependencies>")
+            idx = project_child_close(text, "dependencies")
+            if idx is not None:
+                # the project's own <dependencies>, not a plugin's, a profile's or
+                # dependencyManagement's
                 text = text[:idx] + dep + "  " + text[idx:]
             else:
                 text = text.replace(
@@ -636,16 +667,28 @@ jobs:
         else:
             for stale in ("surefire-reports", "site/jacoco"):
                 shutil.rmtree(ctx.out_dir / "target" / stale, ignore_errors=True)
-            result = self.mvn(
-                ctx,
-                [
-                    f"{JACOCO}:prepare-agent",
-                    "test",
-                    f"{JACOCO}:report",
-                    "-Dmaven.test.failure.ignore=true",
-                ],
-                timeout=500,
-            )
+            # A project that already wires JaCoCo gets its own agent during `test`; a second
+            # one would fail to start.
+            pom = ctx.out_dir / "pom.xml"
+            own_jacoco = pom.exists() and "jacoco-maven-plugin" in pom.read_text(errors="replace")
+
+            def mvn_test(agent: bool) -> CommandResult:
+                return self.mvn(
+                    ctx,
+                    [
+                        *([f"{JACOCO}:prepare-agent"] if agent else []),
+                        "test",
+                        f"{JACOCO}:report",
+                        "-Dmaven.test.failure.ignore=true",
+                    ],
+                    timeout=500,
+                )
+
+            result = mvn_test(not own_jacoco)
+            if not own_jacoco and "duplicate class definition for java.lang.$JaCoCo" in (
+                result.stdout + result.stderr
+            ):  # JaCoCo came from a parent POM
+                result = mvn_test(False)
             reports = ctx.out_dir / "target" / "surefire-reports"
         tests = failures = golden_failed = 0
         for report in sorted(reports.glob("TEST-*.xml")):

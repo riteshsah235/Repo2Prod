@@ -87,7 +87,7 @@ class CSharpAdapter(ProfileAdapter):
 
     def tool_env(self, ctx):
         env = super().tool_env(ctx)
-        cache = ctx.settings.cache_dir.resolve() / "nuget"
+        cache = ctx.cache_dir / "nuget"
         cache.mkdir(parents=True, exist_ok=True)
         env.update(
             NUGET_PACKAGES=str(cache),
@@ -648,7 +648,7 @@ class ElixirAdapter(ProfileAdapter):
 
     def tool_env(self, ctx):
         env = super().tool_env(ctx)
-        cache = ctx.settings.cache_dir.resolve()
+        cache = ctx.cache_dir
         for key, sub in (("MIX_HOME", "mix"), ("HEX_HOME", "hex")):
             (cache / sub).mkdir(parents=True, exist_ok=True)
             env[key] = str(cache / sub)

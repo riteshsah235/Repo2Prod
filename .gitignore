@@ -46,3 +46,6 @@ backend/.data/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Raw benchmark output (the summary is backend/benchmark/RESULTS.md)
+backend/benchmark/results/

@@ -341,13 +341,24 @@ class RustAdapter(ProfileAdapter):
     # ------------------------------------------------------------------ toolchain
     def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
         env = super().tool_env(ctx)
-        cache = ctx.settings.cache_dir.resolve() / "cargo"
+        cache = ctx.cache_dir / "cargo"
         cache.mkdir(parents=True, exist_ok=True)
         env["CARGO_HOME"] = str(cache)
         env["CARGO_TERM_COLOR"] = "never"
         rustup = os.environ.get("RUSTUP_HOME") or str(Path.home() / ".rustup")
         if Path(rustup).is_dir():
             env["RUSTUP_HOME"] = rustup
+            # A rust-toolchain file pins a channel or components the worker does not have, and
+            # rustup would try to download them; build with the installed toolchain instead.
+            pinned = any(
+                (ctx.repo_dir / f).exists() for f in ("rust-toolchain", "rust-toolchain.toml")
+            )
+            installed = sorted(p.name for p in (Path(rustup) / "toolchains").glob("*"))
+            if pinned and installed:
+                stable = [t for t in installed if t.startswith("stable")]
+                env["RUSTUP_TOOLCHAIN"] = (stable or installed)[0]
+        # `#![deny(warnings)]` turns every lint a newer compiler adds into a build error.
+        env["RUSTFLAGS"] = "--cap-lints=warn"
         return env
 
     def run(self, ctx, command, *, timeout=300, network=None, env=None, cwd=None):
@@ -655,6 +666,14 @@ EXPOSE 8080
             int(n) for n in re.findall(r"test result: \w+\. \d+ passed; (\d+) failed", text)
         )
         golden_failed = len(re.findall(r"^test golden_\w+ \.\.\. FAILED", text, re.M))
+        # Failures in code Repo2Prod generated (golden tests, the service's own tests, or a
+        # generated test target that did not compile) are never blamed on the original.
+        ours = golden_failed or re.search(
+            r"^test tests::(?:health|invalid_json|api_\w+|unknown\w*) \.\.\. FAILED"
+            r"|`--test repo2prod|could not compile `\S*(?:service|repo2prod)",
+            text,
+            re.M,
+        )
         return self.tests_gate(
             ctx,
             result,
@@ -664,6 +683,9 @@ EXPOSE 8080
             golden_failed,
             None,
             start,
+            own_failures=None if ours else failed,
+            baseline_cmd=["cargo", "test", "--no-fail-fast"],
+            baseline_evidence=r"test result: FAILED|error: test failed|target failed",
         )
 
     def boot_spec(self, ctx: PipelineContext) -> dict[str, Any] | None:

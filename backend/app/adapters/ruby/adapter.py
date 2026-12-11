@@ -104,7 +104,14 @@ class RubyAdapter(ProfileAdapter):
             "sinatra_app": sinatra_app,
             "ruby": version if tuple(map(int, version.split("."))) >= (3, 2) else "3.4",
             "server": rails or rack,
-            "rspec": (root / "spec").is_dir(),
+            # A spec/ folder may hold minitest specs; rspec only when the project uses it.
+            "rspec": (root / "spec").is_dir()
+            and (
+                (root / ".rspec").exists()
+                or "rspec" in gemfile
+                or "rspec" in lock
+                or any("rspec" in read(g) for g in root.glob("*.gemspec"))
+            ),
         }
         if gemfile:
             self.toolchain = ("ruby", "bundle")
@@ -124,7 +131,7 @@ class RubyAdapter(ProfileAdapter):
     # ------------------------------------------------------------------ toolchain
     def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
         env = super().tool_env(ctx)
-        cache = ctx.settings.cache_dir.resolve() / "bundle"
+        cache = ctx.cache_dir / "bundle"
         cache.mkdir(parents=True, exist_ok=True)
         env.update(
             BUNDLE_PATH=str(cache),
@@ -495,11 +502,24 @@ CMD {cmd}
         script = "ARGV.each { |f| require File.expand_path(f) }"
         result = self.run(ctx, [*self._ruby("-Ilib", "-Itest", "-e", script), *files], timeout=600)
         text = result.stdout + result.stderr
-        m = re.findall(
-            r"(\d+) runs, \d+ assertions, (\d+) failures, (\d+) errors, (\d+) skips", text
+        # minitest: "N runs, ..."; test-unit (Ruby's own gems): "N tests, ...". Both can
+        # appear when a project's test-unit suite runs next to the generated minitest files.
+        tests = failures = 0
+        for counts in re.findall(
+            r"(\d+) (?:runs|tests), \d+ assertions, (\d+) failures, (\d+) errors", text
+        ):
+            tests += int(counts[0])
+            failures += int(counts[1]) + int(counts[2])
+        golden_failed = len(
+            re.findall(r"Repo2ProdGoldenTest#test_\w+ \[|: test_\w+\(Repo2ProdGoldenTest\)", text)
         )
-        tests, failures = (int(m[-1][0]), int(m[-1][1]) + int(m[-1][2])) if m else (0, 0)
-        golden_failed = len(re.findall(r"Repo2ProdGoldenTest#test_\w+ \[", text))
+        # Every generated test class is named Repo2Prod...Test.
+        generated_failed = len(
+            re.findall(
+                r"(?:Failure|Error):\n\s*Repo2Prod\w*#|(?:Failure|Error): test_\w+\(Repo2Prod", text
+            )
+        )
+        own = [f for f in files if f not in self.test_files]
         return self.tests_gate(
             ctx,
             result,
@@ -509,6 +529,12 @@ CMD {cmd}
             golden_failed,
             None,
             start,
+            own_failures=failures - generated_failed,
+            baseline_cmd=[*self._ruby("-Ilib", "-Itest", "-e", script), *own] if own else None,
+            baseline_env={"BUNDLE_GEMFILE": str(ctx.out_dir / "Gemfile")},
+            baseline_evidence=(
+                r"\d+ (?:runs|tests), \d+ assertions, (?:[1-9]\d* failures|\d+ failures, [1-9])"
+            ),
         )
 
     def commands(self) -> dict[str, str]:

@@ -32,6 +32,7 @@ EXCLUDED_DIRS = {
     ".nox",
     ".eggs",
 }
+TEST_DIR = re.compile(r"^(?:tests?|testing|bench(?:marks?)?|\w+_tests?|tests?_\w+)$")
 EXCLUDED_FILES = {"setup.py", "conftest.py", "manage.py", "noxfile.py", "tasks.py"}
 ABSOLUTE_PATH = re.compile(
     r"^(?:[A-Za-z]:[\\/]|/home/|/Users/|/mnt/|/content/|/kaggle/|/root/|~[\\/])"
@@ -232,8 +233,8 @@ def discover(repo: Path) -> list[SourceUnit]:
         name = path.name
         if name in EXCLUDED_FILES or name.startswith("test_") or name.endswith("_test.py"):
             continue
-        if rel.parts[0] in {"tests", "test"}:
-            continue
+        if any(TEST_DIR.match(p) for p in rel.parts[:-1]):
+            continue  # test suites and benchmarks, at any depth (package/tests/utils.py)
         if path.suffix == ".py":
             kind, source = "script", path.read_text(errors="replace")
         elif path.suffix == ".ipynb":
@@ -265,13 +266,25 @@ def discover(repo: Path) -> list[SourceUnit]:
     return units
 
 
+# Python 2 names of standard-library modules, still common in old notebooks and tutorials.
+PY2_STDLIB = frozenset(
+    {
+        "Tkinter", "tkMessageBox", "tkFileDialog", "urllib2", "urlparse", "ConfigParser",
+        "cPickle", "cStringIO", "StringIO", "Queue", "HTMLParser", "httplib", "cookielib",
+        "SocketServer", "BaseHTTPServer", "SimpleHTTPServer", "commands", "__builtin__",
+        "thread", "dummy_thread", "xmlrpclib", "copy_reg", "anydbm", "dbhash", "md5", "sha",
+    }
+)  # fmt: skip
+
+
 def _local_module_names(units: list[SourceUnit]) -> set[str]:
     names = set()
     for unit in units:
         if unit.kind == "notebook":
             continue
-        parts = unit.module_name.split(".")
-        names.add(parts[0])
+        # Every level counts: notebooks often import a helper folder next to them
+        # (notebooks/fig_code -> "import fig_code"), which is not a PyPI package.
+        names.update(unit.module_name.split("."))
     return names
 
 
@@ -282,7 +295,7 @@ def third_party_requirements(units: list[SourceUnit]) -> list[str]:
     for unit in units:
         for module in unit.imports:
             top = module.split(".")[0]
-            if top in stdlib or top in local or top.startswith("_"):
+            if top in stdlib or top in PY2_STDLIB or top in local or top.startswith("_"):
                 continue
             dist = to_distribution(module)
             if dist:

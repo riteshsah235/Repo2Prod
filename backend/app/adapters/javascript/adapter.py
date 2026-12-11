@@ -8,8 +8,10 @@ compiler download is needed to record, test or boot it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+from datetime import date
 from typing import Any
 
 from app.adapters.common.functions import FunctionSpec, Param, guess_type
@@ -43,6 +45,51 @@ TS_TYPES = {
 TAP_COUNT = re.compile(r"^# (tests|pass|fail) (\d+)", re.M)
 TAP_FAIL = re.compile(r"^not ok \d+ - (.+)$", re.M)
 COVERAGE = re.compile(r"^# all files\s*\|\s*([\d.]+)", re.M)
+
+
+# Generated tests live outside every default test glob (ava, vitest, jest, mocha, node --test),
+# so the project's own runner never picks them up; they run with an explicit file list.
+TEST_DIR = "repo2prod"
+
+# Steps of an npm test script that check style rather than behaviour. They would lint the
+# files Repo2Prod adds with the author's style rules, so only the test runners are run.
+LINTERS = {
+    "xo",
+    "eslint",
+    "standard",
+    "semistandard",
+    "ts-standard",
+    "prettier",
+    "biome",
+    "tslint",
+    "oxlint",
+    "stylelint",
+    "markdownlint",
+    "remark",
+    "dprint",
+    "publint",
+    "attw",
+    "knip",
+}
+
+
+def own_test_command(script: str) -> list[str] | None:
+    """The repository's test script without its lint steps, run through a shell."""
+    steps = [s.strip() for s in re.split(r"&&|;", script) if s.strip()]
+    kept = []
+    for step in steps:
+        words = step.split()
+        while words and ("=" in words[0] and not words[0].startswith("-")):
+            words = words[1:]  # FOO=bar prefixes
+        if words and words[0] in {"npx", "pnpm", "yarn"} and len(words) > 1:
+            words = words[1:]
+        first = words[0] if words else ""
+        if first in LINTERS or re.match(r"npm run (lint|format|style)", step):
+            continue
+        if first == "tsc" and "--noEmit" in step:
+            continue
+        kept.append(step)
+    return ["sh", "-c", " && ".join(kept)] if kept else None
 
 
 class JavaScriptAdapter(ServiceAdapter):
@@ -87,7 +134,7 @@ class JavaScriptAdapter(ServiceAdapter):
         self.frameworks = [f for f in (*SERVER_FRAMEWORKS, *UI_FRAMEWORKS) if f in deps]
         test_script = self.pkg.get("scripts", {}).get("test", "")
         if test_script and test_script != DEFAULT_TEST:
-            self.existing_test_cmd = ["npm", "test", "--silent"]
+            self.existing_test_cmd = own_test_command(test_script)
         self.service_files = [
             rel
             for rel in self.sources
@@ -121,7 +168,19 @@ class JavaScriptAdapter(ServiceAdapter):
         register = ["--import", f"./{self.service_dir}/register.mjs"] if self.needs_register else []
         return ["node", *register, *args]
 
+    @staticmethod
+    def _era(ctx: PipelineContext) -> str | None:
+        if not ctx.commit_date:
+            return None
+        day = ctx.commit_date[:10]
+        try:
+            committed = date.fromisoformat(day)
+        except ValueError:
+            return None
+        return None if (date.today() - committed).days < 30 else committed.isoformat()
+
     # ------------------------------------------------------------------ install
+
     def install(self, ctx: PipelineContext, log) -> bool:
         if self.needs_register:
             self.write(ctx, f"{self.service_dir}/register.mjs", scripts.REGISTER_MJS)
@@ -130,7 +189,17 @@ class JavaScriptAdapter(ServiceAdapter):
         lock = (ctx.repo_dir / "package-lock.json").exists()
         cmd = ["npm", "ci" if lock else "install", "--ignore-scripts", "--no-audit", "--no-fund"]
         log(f"Installing npm packages ({'npm ci' if lock else 'npm install'}, scripts disabled)")
-        result = self.run(ctx, cmd, timeout=300, network=NetworkPolicy.INSTALL)
+        result = None
+        if not lock and (before := self._era(ctx)):
+            # Without a lockfile, resolve versions as they were when the code was written, so
+            # a newer @types/node or linter does not break a project that worked back then.
+            result = self.run(
+                ctx, [*cmd, f"--before={before}"], timeout=300, network=NetworkPolicy.INSTALL
+            )
+            if result.ok:
+                log(f"Resolved dependencies as of {before} (the last commit)")
+        if result is None or not result.ok:
+            result = self.run(ctx, cmd, timeout=300, network=NetworkPolicy.INSTALL)
         if not result.ok:
             self.install_error = result.tail(1500)
             return False
@@ -264,7 +333,7 @@ class JavaScriptAdapter(ServiceAdapter):
 
     def test_command(self) -> str:
         register = f" --import ./{self.service_dir}/register.mjs" if self.needs_register else ""
-        return f"node{register} --test tests/repo2prod/*.test.mjs"
+        return f"node{register} --test {TEST_DIR}/*.check.mjs"
 
     def deploy_files(self, ctx: PipelineContext) -> dict[str, str]:
         self._update_package_json(ctx)
@@ -285,7 +354,7 @@ class JavaScriptAdapter(ServiceAdapter):
         health = self.health_path()
         dockerfile = f"""# syntax=docker/dockerfile:1
 # Generated by Repo2Prod. Small, non-root Node.js image.
-FROM node:22-slim
+FROM node:24-slim
 
 ENV NODE_ENV=production \\
     PORT=8080
@@ -325,7 +394,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22{cache}
+          node-version: 24{cache}
       - name: Install
         run: {ci_install}
       - name: Test
@@ -347,12 +416,12 @@ jobs:
         golden = [fn for fn in self.functions if fn.golden]
         if golden:
             text, count = golden_tests(golden)
-            written[self.write(ctx, "tests/repo2prod/golden.test.mjs", text)] = count
+            written[self.write(ctx, f"{TEST_DIR}/golden.check.mjs", text)] = count
         if self.mode == "library":
             text, count = api_tests(self.endpoints, self.service_dir)
         else:
             text, count = smoke_test(self.node_cmd(self.entry) if self.entry else None)
-        written[self.write(ctx, "tests/repo2prod/api.test.mjs", text)] = count
+        written[self.write(ctx, f"{TEST_DIR}/api.check.mjs", text)] = count
         return written
 
     # -------------------------------------------------------------------- gates
@@ -360,15 +429,26 @@ jobs:
         gates = [self._gate_syntax(ctx), self._gate_tsc(ctx), self._gate_tests(ctx)]
         if self.existing_test_cmd:
             start = time.monotonic()
-            result = self.run(ctx, self.existing_test_cmd, timeout=300)
+            env = {"PATH": f"{ctx.out_dir / 'node_modules' / '.bin'}:{os.environ.get('PATH', '')}"}
+            result = self.run(ctx, self.existing_test_cmd, timeout=300, env=env)
+            gate = GateResult(
+                "existing_tests",
+                "Existing tests pass",
+                result.ok,
+                "The project's tests pass" if result.ok else "The project's tests fail",
+                result.tail(3000),
+                duration_s=round(time.monotonic() - start, 2),
+            )
             gates.append(
-                GateResult(
-                    "existing_tests",
-                    "Existing tests pass",
-                    result.ok,
-                    "npm test passed" if result.ok else "npm test failed",
-                    result.tail(3000),
-                    duration_s=round(time.monotonic() - start, 2),
+                self.preexisting(
+                    ctx,
+                    gate,
+                    self.existing_test_cmd,
+                    env=env,
+                    evidence=(
+                        r"not ok \d|✖|✘|\d+ (?:failed|failing)|Tests:.*failed|FAIL "
+                        r"|(?:Syntax|Type|Reference)Error|error TS\d+"
+                    ),
                 )
             )
         return gates
@@ -399,14 +479,16 @@ jobs:
                 "No tsconfig.json with TypeScript installed",
                 skipped=True,
             )
-        result = self.run(ctx, [str(tsc), "--noEmit", "-p", "."], timeout=180)
-        return GateResult(
+        cmd = [str(tsc), "--noEmit", "-p", "."]
+        result = self.run(ctx, cmd, timeout=180)
+        gate = GateResult(
             "types",
             "Type check (tsc)",
             result.ok,
             "No type errors" if result.ok else "Type errors found",
             result.tail(3000),
         )
+        return self.preexisting(ctx, gate, cmd, evidence=r"error TS\d+")
 
     def _gate_tests(self, ctx: PipelineContext) -> GateResult:
         start = time.monotonic()
@@ -420,6 +502,7 @@ jobs:
                 "--test",
                 "--experimental-test-coverage",
                 "--test-coverage-exclude=tests/**",
+                f"--test-coverage-exclude={TEST_DIR}/**",
                 "--test-coverage-exclude=.r2p/**",
                 f"--test-coverage-exclude={self.service_dir}/register.mjs",
                 "--test-reporter=tap",
@@ -463,7 +546,7 @@ jobs:
         else:
             rows.append((self.entry or "package.json start script", "the existing server"))
         rows += [
-            ("tests/repo2prod/", "node:test suite; golden.test.mjs records original behaviour"),
+            (f"{TEST_DIR}/", "node:test suite; golden.check.mjs records original behaviour"),
             ("Dockerfile, render.yaml", "container image and free Render deploy"),
         ]
         return rows
@@ -559,7 +642,7 @@ def golden_tests(functions: list[FunctionSpec]) -> tuple[str, int]:
         "// Do not edit these to make them pass; fix the code instead.",
         "import { test } from 'node:test'",
         "import assert from 'node:assert/strict'",
-        *[f"import * as {alias[m]} from '../../{m}'" for m in modules],
+        *[f"import * as {alias[m]} from '../{m}'" for m in modules],
         "",
         "const pick = (mod, name) => (typeof mod[name] === 'function' ? mod[name] : mod.default?.[name])",
         scripts.CLOSE_HELPER,
@@ -587,7 +670,7 @@ def api_tests(endpoints: list[FunctionSpec], service_dir: str) -> tuple[str, int
         "// API tests generated by Repo2Prod.",
         "import { test, before, after } from 'node:test'",
         "import assert from 'node:assert/strict'",
-        f"import {{ createServer }} from '../../{service_dir}/server.mjs'",
+        f"import {{ createServer }} from '../{service_dir}/server.mjs'",
         "",
         "let server, base",
         "before(async () => {",

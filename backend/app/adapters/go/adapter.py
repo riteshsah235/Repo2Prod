@@ -45,6 +45,8 @@ MIN_GO = (1, 24)
 
 class GoAdapter(ServiceAdapter):
     name = "go"
+    baseline_links = ("go.mod", "go.sum", "vendor")
+    golden_without_args = False
     display_name = "Go"
     languages = frozenset({"Go"})
     manifests = ("go.mod",)
@@ -73,8 +75,15 @@ class GoAdapter(ServiceAdapter):
         text = gomod.read_text() if gomod.exists() else ""
         if m := re.search(r"^module\s+(\S+)", text, re.M):
             self.module = m.group(1)
+        elif "/" in ctx.repo_full_name and not ctx.repo_full_name.startswith("local/"):
+            # Pre-modules repos import their own packages by their GitHub path.
+            self.module = f"github.com/{ctx.repo_full_name}"
+            if ctx.part:
+                self.module += "/" + ctx.part.strip("/")
         else:
-            self.module = re.sub(r"[^a-z0-9._-]", "-", ctx.project_name.lower()) or "app"
+            # A dotted path can never shadow a standard-library package (a repo named "errors").
+            name = re.sub(r"[^a-z0-9._-]", "-", ctx.project_name.lower()) or "app"
+            self.module = f"example.com/{name}"
         if m := re.search(r"^go\s+(\d+)\.(\d+)", text, re.M):
             self.go_version = ".".join(map(str, max(MIN_GO, (int(m[1]), int(m[2])))))
         self.frameworks = [name for path, name in FRAMEWORKS.items() if path in text]
@@ -187,7 +196,7 @@ class GoAdapter(ServiceAdapter):
             fn = self.functions[case["key"]]
             call = self._call(fn, case["args"], f"{alias[fn.module]}.")
             calls.append(
-                f"\tout = append(out, run({i}, func() (any, error) {{ {self._wrap(fn, call)} }}))"
+                f"\tout = append(out, run({i}, func() (interface{{}}, error) {{ {self._wrap(fn, call)} }}))"
             )
         imports = "\n".join(f'\t{alias[m]} "{m}"' for m in modules)
         program = scripts.HARNESS_GO.replace("__IMPORTS__", imports).replace(
@@ -265,7 +274,9 @@ class GoAdapter(ServiceAdapter):
             )
             args = ", ".join(f"*in.F{i}" for i in range(len(fn.params)))
             call = f"{alias[fn.module]}.{fn.name}({args})"
-            body = [f'\troute(mux, "{fn.route}", func(raw json.RawMessage) (any, error) {{']
+            body = [
+                f'\troute(mux, "{fn.route}", func(raw json.RawMessage) (interface{{}}, error) {{'
+            ]
             if fn.params:
                 body += [
                     "\t\tvar in struct {",
@@ -469,7 +480,7 @@ jobs:
                     '\t\t\tt.Fatalf("status %d", res.StatusCode)',
                     "\t\t}",
                     "\t\tvar body struct {",
-                    '\t\t\tResult any `json:"result"`',
+                    '\t\t\tResult interface{} `json:"result"`',
                     "\t\t}",
                     "\t\tif err := json.NewDecoder(res.Body).Decode(&body); err != nil {",
                     "\t\t\tt.Fatal(err)",
@@ -483,13 +494,49 @@ jobs:
         return "\n".join(lines), count
 
     # -------------------------------------------------------------------- gates
+    def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
+        # A go.mod that needs a newer Go than the worker has downloads that toolchain through
+        # the module proxy during installs; later offline steps find it in the module cache.
+        return {**super().tool_env(ctx), "GOTOOLCHAIN": "auto"}
+
+    def run(self, ctx, command, *, timeout=300, network=NetworkPolicy.NONE, env=None, cwd=None):
+        if network is NetworkPolicy.NONE:
+            cache = self.tool_env(ctx)["GOMODCACHE"]
+            env = {
+                "GOPROXY": f"file://{cache}/cache/download",
+                "GOSUMDB": "off",
+                **(env or {}),
+            }
+        return super().run(ctx, command, timeout=timeout, network=network, env=env, cwd=cwd)
+
     def language_gates(self, ctx: PipelineContext) -> list[GateResult]:
         return [
             self._gate_fmt(ctx),
-            self._simple(ctx, "vet", "Vet (go vet)", ["go", "vet", "./..."], "No issues"),
+            self._gate_vet(ctx),
             self._simple(ctx, "build", "Builds (go build)", ["go", "build", "./..."], "Builds"),
             self._gate_tests(ctx),
         ]
+
+    def _gate_vet(self, ctx: PipelineContext) -> GateResult:
+        """go vet, counting only findings the original code did not already have (new vet
+        checks in newer Go releases flag code that was fine when it was written)."""
+        gate = self._simple(ctx, "vet", "Vet (go vet)", ["go", "vet", "./..."], "No issues")
+        if gate.passed:
+            return gate
+        base = self.baseline(ctx, ["go", "vet", "./..."])
+
+        def findings(text: str) -> set[str]:
+            return {
+                re.sub(r":\d+:\d+:", ":", line.strip())
+                for line in text.splitlines()
+                if re.match(r"\s*\.?/?[\w./-]+\.go:\d+", line)
+            }
+
+        new = findings(gate.output) - findings(base.stdout + base.stderr)
+        if not new and findings(gate.output):
+            gate.passed = True
+            gate.summary = "No new issues (the original already had the ones go vet reports)"
+        return gate
 
     def _simple(
         self, ctx: PipelineContext, name: str, label: str, cmd: list[str], ok_text: str
@@ -531,7 +578,15 @@ jobs:
         profile = ".r2p/cover.out"
         result = self.run(
             ctx,
-            ["go", "test", "-json", f"-coverprofile={profile}", "-coverpkg=./...", "./..."],
+            [
+                "go",
+                "test",
+                "-vet=off",  # vet is its own gate
+                "-json",
+                f"-coverprofile={profile}",
+                "-coverpkg=./...",
+                "./...",
+            ],
             timeout=400,
         )
         outcome: dict[str, str] = {}
@@ -550,6 +605,11 @@ jobs:
         golden_failed = sum(
             1 for k, v in leaves.items() if "/TestRepo2ProdGolden/" in k and v == "fail"
         )
+        own_failures = sum(
+            1
+            for k, v in leaves.items()
+            if v == "fail" and "/cmd/service/" not in k and "Repo2Prod" not in k
+        )
         coverage = None
         if (ctx.out_dir / profile).exists():
             cover = self.run(ctx, ["go", "tool", "cover", f"-func={profile}"], timeout=60)
@@ -565,6 +625,9 @@ jobs:
             golden_failed,
             coverage,
             start,
+            own_failures=own_failures,
+            baseline_cmd=["go", "test", "-vet=off", "./..."],
+            baseline_evidence=r"--- FAIL:",
         )
 
     def boot_spec(self, ctx: PipelineContext) -> dict[str, Any] | None:

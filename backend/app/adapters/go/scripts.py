@@ -122,13 +122,13 @@ func main() {
 
 CLOSE_HELPER = """
 // repo2prodClose compares got with the recorded JSON, allowing floating-point noise.
-func repo2prodClose(t *testing.T, got any, want string) {
+func repo2prodClose(t *testing.T, got interface{}, want string) {
 	t.Helper()
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("cannot encode result: %v", err)
 	}
-	var g, w any
+	var g, w interface{}
 	if err := json.Unmarshal(raw, &g); err != nil {
 		t.Fatal(err)
 	}
@@ -140,13 +140,13 @@ func repo2prodClose(t *testing.T, got any, want string) {
 	}
 }
 
-func repo2prodEqual(a, b any) bool {
+func repo2prodEqual(a, b interface{}) bool {
 	switch bv := b.(type) {
 	case float64:
 		av, ok := a.(float64)
 		return ok && math.Abs(av-bv) <= 1e-9*math.Max(1, math.Abs(bv))
-	case []any:
-		av, ok := a.([]any)
+	case []interface{}:
+		av, ok := a.([]interface{})
 		if !ok || len(av) != len(bv) {
 			return false
 		}
@@ -156,8 +156,8 @@ func repo2prodEqual(a, b any) bool {
 			}
 		}
 		return true
-	case map[string]any:
-		av, ok := a.(map[string]any)
+	case map[string]interface{}:
+		av, ok := a.(map[string]interface{})
 		if !ok || len(av) != len(bv) {
 			return false
 		}
@@ -193,9 +193,9 @@ import (
 __IMPORTS__
 )
 
-type record map[string]any
+type record map[string]interface{}
 
-func run(i int, call func() (any, error)) (rec record) {
+func run(i int, call func() (interface{}, error)) (rec record) {
 	rec = record{"i": i}
 	defer func() {
 		if r := recover(); r != nil {
@@ -214,7 +214,7 @@ func run(i int, call func() (any, error)) (rec record) {
 		return
 	}
 	b, _ := json.Marshal(second)
-	var value any
+	var value interface{}
 	_ = json.Unmarshal(a, &value)
 	rec["ok"], rec["result"], rec["deterministic"] = true, value, string(a) == string(b)
 	return
@@ -252,14 +252,14 @@ __IMPORTS__
 
 func missing(field string) error { return errors.New("missing field: " + field) }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
+func writeJSON(w http.ResponseWriter, status int, body interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
 }
 
 // route registers a POST handler that decodes the body and reports errors as 400s.
-func route(mux *http.ServeMux, path string, h func(json.RawMessage) (any, error)) {
+func route(mux *http.ServeMux, path string, h func(json.RawMessage) (interface{}, error)) {
 	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use POST with a JSON body"})
@@ -284,7 +284,7 @@ func route(mux *http.ServeMux, path string, h func(json.RawMessage) (any, error)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"result": result})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"result": result})
 	})
 }
 

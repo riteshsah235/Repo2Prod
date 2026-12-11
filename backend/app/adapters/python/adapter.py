@@ -229,9 +229,19 @@ class PythonAdapter(LanguageAdapter):
                 n += 1
             used.add(name)
             service_module = f"{self.src_dir}.{name}"
-            self.extractions[service_module] = extract(
-                unit, ctx.secrets, config_module=f"{self.src_dir}.config"
-            )
+            ext = extract(unit, ctx.secrets, config_module=f"{self.src_dir}.config")
+            # A script in a sub-folder may import its neighbours by bare name; once it moves
+            # into src/ those imports need the full dotted path.
+            folder = Path(unit.rel_path).parent
+            if folder.parts and all(part.isidentifier() for part in folder.parts):
+                for sibling in self.units:
+                    rel = Path(sibling.rel_path)
+                    if sibling is unit or rel.parent != folder or sibling.kind == "notebook":
+                        continue
+                    dotted = ".".join([*folder.parts, rel.stem])
+                    ext.module_text = _qualify_import(ext.module_text, rel.stem, dotted)
+                    ext.original_text = _qualify_import(ext.original_text, rel.stem, dotted)
+            self.extractions[service_module] = ext
             self.original_modules[service_module] = f"r2p_orig_{name}"
 
     def _build_endpoints(self) -> None:
@@ -342,7 +352,13 @@ class PythonAdapter(LanguageAdapter):
             if (record.get("ok") and record.get("deterministic")) or (
                 not record.get("ok")
                 and record.get("error")
-                not in {"TimeoutError", "ModuleNotFoundError", "ImportError", "FileNotFoundError"}
+                not in {
+                    "TimeoutError",
+                    "ModuleNotFoundError",
+                    "ImportError",
+                    "FileNotFoundError",
+                    "Unrecordable",
+                }
             ):
                 ep.golden.append(record)
         total = sum(len(ep.golden) for ep in self.endpoints)
@@ -590,19 +606,48 @@ class PythonAdapter(LanguageAdapter):
         return gates
 
     def _gate_lint(self, ctx: PipelineContext) -> GateResult:
-        proc = self._ruff(
-            ctx,
-            ["check", "--isolated", "--select", "E9,F", "--output-format", "concise"],
-            self.generated_dirs,
+        # Real errors only: an import left unused after extraction (F401) is harmless.
+        args = ["check", "--isolated", "--select", "E9,F", "--ignore", "F401"]
+        args += ["--output-format", "json", "--exit-zero"]
+        after = self._lint_findings(self._ruff(ctx, args, self.generated_dirs).stdout)
+        # Problems the untouched original already had are the author's, not Repo2Prod's.
+        before = self._lint_findings(
+            subprocess.run(
+                ["ruff", *args, "--no-cache", "."],
+                cwd=ctx.repo_dir,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            ).stdout
         )
-        ok = proc.returncode == 0
-        return GateResult(
-            "lint",
-            "Lint (ruff)",
-            ok,
-            "No errors" if ok else "ruff found errors",
-            proc.stdout[-3000:],
-        )
+        new = [f for f in after if f[:3] not in {b[:3] for b in before}]
+        inherited = len(after) - len(new)
+        ok = not new
+        summary = "No errors" if ok else f"ruff found {len(new)} new errors"
+        if inherited:
+            summary += f" ({inherited} already in the original code)"
+        return GateResult("lint", "Lint (ruff)", ok, summary, "\n".join(f[3] for f in new)[-3000:])
+
+    @staticmethod
+    def _lint_findings(output: str) -> list[tuple[str, str, str, str]]:
+        try:
+            items = json.loads(output or "[]")
+        except json.JSONDecodeError:
+            return [("?", "parse", output[-200:], output[-3000:])]
+        found = []
+        for item in items:
+            name = Path(item.get("filename", "")).name
+            row = (item.get("location") or {}).get("row")
+            found.append(
+                (
+                    name,
+                    item.get("code") or "",
+                    item.get("message", ""),
+                    f"{name}:{row}: {item.get('code')} {item.get('message', '')}",
+                )
+            )
+        return found
 
     def _gate_format(self, ctx: PipelineContext) -> GateResult:
         proc = self._ruff(
@@ -639,14 +684,24 @@ class PythonAdapter(LanguageAdapter):
         cov = ".r2p/coverage.json"
         for leftover in (junit, cov):
             (ctx.out_dir / leftover).unlink(missing_ok=True)
+        # The repository's own pytest and coverage settings (addopts, fail_under, warnings as
+        # errors, path aliases) are for its own suite, not for the generated tests.
+        (ctx.out_dir / ".r2p").mkdir(exist_ok=True)
+        (ctx.out_dir / ".r2p" / "pytest.ini").write_text("[pytest]\n")
+        (ctx.out_dir / ".r2p" / "coveragerc").write_text("[run]\n")
         result = ctx.sandbox.run(
             [
                 PY,
                 "-m",
                 "pytest",
                 "-q",
+                "-c",
+                ".r2p/pytest.ini",
+                "--rootdir=.",
                 "-p",
                 "no:cacheprovider",
+                "--cov-config=.r2p/coveragerc",
+                "--cov-fail-under=0",
                 f"--junitxml={junit}",
                 f"--cov={self.src_dir}",
                 f"--cov={self.api_dir}",
@@ -985,3 +1040,13 @@ def _test_smells(rel: str, source: str) -> list[str]:
             if not has_assert:
                 problems.append(f"{rel}:{node.lineno} {node.name} has no assertion")
     return problems
+
+
+def _qualify_import(text: str, name: str, dotted: str) -> str:
+    """Rewrite `from name import x` / `import name` to use the dotted module path."""
+    text = re.sub(
+        rf"^(\s*)from {re.escape(name)} import ", rf"\1from {dotted} import ", text, flags=re.M
+    )
+    return re.sub(
+        rf"^(\s*)import {re.escape(name)}\s*$", rf"\1import {dotted} as {name}", text, flags=re.M
+    )

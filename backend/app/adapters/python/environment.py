@@ -41,7 +41,7 @@ class PythonEnv:
 
 
 def _uv_env(ctx: PipelineContext) -> dict[str, str]:
-    cache = (ctx.settings.data_dir / "uv-cache").resolve()
+    cache = ctx.cache_dir / "uv"
     cache.mkdir(parents=True, exist_ok=True)
     return {"UV_CACHE_DIR": str(cache), "UV_NO_PROGRESS": "1", "UV_PYTHON_DOWNLOADS": "never"}
 
@@ -86,6 +86,13 @@ def create_env(ctx: PipelineContext, env: PythonEnv, log) -> bool:
     return install(ctx, env, log)
 
 
+FAILED_BUILD = re.compile(r"Failed to build `([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", re.split(r"[<>=!~;\[ @]", name, maxsplit=1)[0]).lower()
+
+
 def install(ctx: PipelineContext, env: PythonEnv, log) -> bool:
     reqs = sorted(set(env.requirements) | set(SERVICE_DEPS), key=str.lower)
     for _attempt in range(4):
@@ -128,6 +135,24 @@ def install(ctx: PipelineContext, env: PythonEnv, log) -> bool:
             env.dropped.append(missing)
             log(
                 f"Package '{missing}' does not exist on PyPI; dropped it (probably a local name)",
+                level="warning",
+            )
+            continue
+        unbuildable = next(
+            (
+                r
+                for m in FAILED_BUILD.finditer(result.tail(6000))
+                for r in reqs
+                if _norm(r) == _norm(m.group(1)) and r not in SERVICE_DEPS
+            ),
+            None,
+        )
+        if unbuildable:
+            reqs.remove(unbuildable)
+            env.dropped.append(unbuildable)
+            log(
+                f"Package '{unbuildable}' could not be built for Python {env.python_version} "
+                "(it relies on something newer Pythons removed); continuing without it",
                 level="warning",
             )
             continue

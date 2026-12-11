@@ -53,6 +53,12 @@ SKIP_DIRS = {
 }
 
 
+TEST_FIXTURE = re.compile(
+    r"(?:^|/)(?:tests?|spec|specs|__tests__|fixtures?|testdata|test-data)/"
+    r"|(?:_test|_spec|\.test|\.spec|Test|Tests)\.\w+$|(?:^|/)test_\w+\.py$"
+)
+
+
 class ServiceAdapter(LanguageAdapter):
     """Template for adapters that wrap code in a standard-library HTTP service."""
 
@@ -171,7 +177,7 @@ class ServiceAdapter(LanguageAdapter):
         return candidate.as_posix()
 
     def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
-        cache = ctx.settings.cache_dir.resolve()
+        cache = ctx.cache_dir
         dirs = {
             "GOMODCACHE": cache / "go" / "mod",
             "GOCACHE": cache / "go" / "build",
@@ -335,9 +341,34 @@ class ServiceAdapter(LanguageAdapter):
         records = self.record(ctx, cases, log)
         if records is None:
             return
+        # A second, separate run in reverse order catches values that are stable inside one
+        # process but not across processes (random seeds, process ids, machine node ids) or
+        # that depend on which calls ran before (global state).
+        again = self.record(ctx, cases[::-1], lambda *a, **k: None) or []
+        seen = {
+            (r["key"], json.dumps(r.get("args"), sort_keys=True, default=str)): r for r in again
+        }
+        for record in records:
+            other = seen.get(
+                (record["key"], json.dumps(record.get("args"), sort_keys=True, default=str))
+            )
+            if record.get("ok") and (
+                other is None
+                or json.dumps(other.get("result"), sort_keys=True, default=str)
+                != json.dumps(record.get("result"), sort_keys=True, default=str)
+            ):
+                record["deterministic"] = False
         rewritten = {s.value for s in ctx.secrets if s.value}
         for record in records:
             fn = self.functions[record["key"]]
+            if not fn.params and not self.golden_without_args and record.get("ok"):
+                # Golden tests share a process with the package's own tests here, so a
+                # no-argument getter may read global state those tests changed.
+                ctx.notes.append(
+                    f"{ctx.log_prefix}`{fn.name}()` takes no arguments, so its result can depend "
+                    "on state the package's own tests change; it has no golden test."
+                )
+                continue
             if keep_golden(fn, record, rewritten):
                 fn.golden.append(record)
             elif record.get("ok") and not record.get("deterministic"):
@@ -364,6 +395,11 @@ class ServiceAdapter(LanguageAdapter):
             ):
                 path.unlink()
                 log(f"Removed committed {rel}; values now come from the environment")
+                continue
+            if TEST_FIXTURE.search(rel):
+                # Keys in tests and fixtures are almost always fake, and the tests compare
+                # against them; they are still listed in the report for rotation.
+                log(f"Left the secret-like values in test file {rel} unchanged", level="warning")
                 continue
             text = path.read_text(errors="replace")
             if path.suffix in self.suffixes:
@@ -588,7 +624,9 @@ Guidance for AI coding agents and new contributors working on this repository.
         leftovers = [
             f
             for f in scan_repo(ctx.out_dir)
-            if not f.file.startswith(".r2p/") and not set(Path(f.file).parts) & SKIP_DIRS
+            if not f.file.startswith(".r2p/")
+            and not set(Path(f.file).parts) & SKIP_DIRS
+            and not TEST_FIXTURE.search(f.file)  # left in place on purpose (see refactor)
         ]
         ok = not leftovers
         return GateResult(
@@ -631,6 +669,59 @@ Guidance for AI coding agents and new contributors working on this repository.
             (proc.stdout + proc.stderr)[-3000:],
         )
 
+    # ================================================================== baseline
+    golden_without_args = True
+    baseline_links: tuple[str, ...] = ("node_modules", "vendor", "target", ".r2p/venv")
+
+    def baseline(
+        self, ctx: PipelineContext, cmd: list[str], *, timeout: int = 600, env=None
+    ) -> CommandResult:
+        """Run ``cmd`` on an untouched copy of the original (sharing installed dependencies),
+        to tell failures Repo2Prod caused from ones the repository already had."""
+        dest = ctx.workspace / "baseline" / (ctx.part.strip("/") or "_root")
+        if not dest.exists():
+            shutil.copytree(
+                ctx.repo_dir, dest, symlinks=True, ignore=shutil.ignore_patterns(".git")
+            )
+            for link in self.baseline_links:
+                src = ctx.out_dir / link
+                if src.exists() and not (dest / link).exists():
+                    (dest / link).parent.mkdir(parents=True, exist_ok=True)
+                    (dest / link).symlink_to(src)
+        return self.run(ctx, cmd, timeout=timeout, env=env, cwd=dest)
+
+    def preexisting(
+        self,
+        ctx: PipelineContext,
+        gate: GateResult,
+        cmd: list[str] | None,
+        *,
+        env=None,
+        evidence: str = r"(?i)\bfail|not ok|error",
+    ) -> GateResult:
+        """If a failing gate fails the same way on the original, it is the author's problem:
+        report it, but do not hold the pull request back for it. ``evidence`` must match the
+        original's output, so a baseline that could not even start does not count."""
+        if gate.passed or gate.skipped or cmd is None:
+            return gate
+        base = self.baseline(ctx, cmd, env=env)
+        if base.ok or base.timed_out or not re.search(evidence, base.stdout + base.stderr):
+            return gate
+        gate.skipped = True
+        gate.summary = f"{gate.summary}; fails the same way on the untouched original"
+        gate.output = (
+            "The repository's own check fails before any Repo2Prod change too, so this is "
+            "not a regression. Original run:\n"
+            + base.tail(1500)
+            + "\n\nAfter Repo2Prod:\n"
+            + gate.output
+        )
+        ctx.notes.append(
+            f"{ctx.log_prefix}{gate.label}: already failing on the original code "
+            "(not caused by Repo2Prod); see the gate output."
+        )
+        return gate
+
     def tests_gate(
         self,
         ctx: PipelineContext,
@@ -641,6 +732,11 @@ Guidance for AI coding agents and new contributors working on this repository.
         golden_failed: int,
         coverage: float | None,
         start: float,
+        *,
+        own_failures: int | None = None,
+        baseline_cmd: list[str] | None = None,
+        baseline_env: dict[str, str] | None = None,
+        baseline_evidence: str = r"(?i)\bfail|not ok|error",
     ) -> GateResult:
         if coverage is not None:
             ctx.scorecard["coverage_after"] = round(coverage, 1)
@@ -649,20 +745,56 @@ Guidance for AI coding agents and new contributors working on this repository.
             tests_passed=tests - failures,
             golden_tests_passed=golden_total - golden_failed,
         )
+        if tests == 0 and result.ok and not result.timed_out:
+            return GateResult(
+                "tests",
+                "Tests pass",
+                True,
+                "The project has no automated tests yet, and none could be generated",
+                result.tail(1500),
+                skipped=True,
+                duration_s=round(time.monotonic() - start, 2),
+            )
         ok = result.ok and tests > 0 and failures == 0
         summary = f"{tests - failures}/{tests} passed" if tests else "tests did not run"
         if result.timed_out:
             summary = "tests timed out"
         elif tests and failures == 0 and not result.ok:
             summary = f"{tests}/{tests} passed, but the runner exited with an error"
-        return GateResult(
+        output = result.tail(4000)
+        if not ok:
+            # Long runs bury the failures; put them first so the report shows what broke.
+            text = result.stdout + "\n" + result.stderr
+            hits = [
+                line
+                for line in text.splitlines()
+                if re.search(
+                    r"--- FAIL|FAILED|^\s*(?:not ok|✖|✘|Failure|Error)\b|_test\.go:\d+:", line
+                )
+            ]
+            if hits:
+                output = "Failures:\n" + "\n".join(hits[:40])[-2500:] + "\n\n" + result.tail(2500)
+        gate = GateResult(
             "tests",
             "Tests pass",
             ok,
             summary,
-            result.tail(4000),
+            output,
             duration_s=round(time.monotonic() - start, 2),
         )
+        # Only the repository's own tests failed (generated and golden tests passed): check
+        # whether they fail on the untouched original too.
+        if (
+            not ok
+            and not result.timed_out
+            and golden_failed == 0
+            and own_failures is not None
+            and own_failures == failures
+        ):
+            gate = self.preexisting(
+                ctx, gate, baseline_cmd, env=baseline_env, evidence=baseline_evidence
+            )
+        return gate
 
     # ====================================================================== heal
     def heal(self, ctx: PipelineContext) -> bool:

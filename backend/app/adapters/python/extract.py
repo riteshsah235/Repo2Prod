@@ -115,9 +115,20 @@ def _is_literal_assign(node: ast.stmt) -> list[str] | None:
     try:
         ast.literal_eval(value)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-        if not _reads_only_settings(value):
+        if not _reads_only_settings(value) and not _is_type_expression(value):
             return None
     return [t.id for t in targets]  # type: ignore[attr-defined]
+
+
+def _is_type_expression(value: ast.expr) -> bool:
+    """True for alias-like values such as Literal["a", "b"], dict[str, int] or int | None."""
+    allowed = (
+        ast.Name, ast.Attribute, ast.Subscript, ast.Constant, ast.Tuple, ast.List,
+        ast.BinOp, ast.BitOr, ast.Load, ast.Slice,
+    )  # fmt: skip
+    return isinstance(value, ast.Subscript | ast.BinOp) and all(
+        isinstance(sub, allowed) for sub in ast.walk(value)
+    )
 
 
 def _reads_only_settings(value: ast.expr) -> bool:
@@ -167,6 +178,8 @@ def select_nodes(tree: ast.Module) -> tuple[list[ast.stmt], dict[str, str], int]
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             defs[node.name] = node
             order = [n for n in order if n != node.name] + [node.name]
+        elif _is_literal_assign(node) == ["__all__"]:
+            continue  # the export list of the old module; names in it may not move
         elif (names := _is_literal_assign(node)) is not None:
             key = "=" + ",".join(names)
             defs[key] = node

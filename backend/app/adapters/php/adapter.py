@@ -119,7 +119,7 @@ class PhpAdapter(ProfileAdapter):
     # ------------------------------------------------------------------ toolchain
     def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
         env = super().tool_env(ctx)
-        cache = ctx.settings.cache_dir.resolve() / "composer"
+        cache = ctx.cache_dir / "composer"
         cache.mkdir(parents=True, exist_ok=True)
         env.update(COMPOSER_HOME=str(cache), COMPOSER_NO_INTERACTION="1")
         return env
