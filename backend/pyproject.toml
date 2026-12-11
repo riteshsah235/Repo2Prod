@@ -5,7 +5,7 @@ description = "Turn any messy prototype into a tested, production-ready service 
 readme = "../README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.166",
     "uvicorn[standard]>=0.32",
     "sqlalchemy>=2.0.36",
     "alembic>=1.14",

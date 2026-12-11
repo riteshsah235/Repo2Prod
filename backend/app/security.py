@@ -29,7 +29,7 @@ def hash_token(token: str) -> str:
 
 def current_user(
     authorization: str | None = Header(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(

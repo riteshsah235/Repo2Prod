@@ -19,7 +19,7 @@ router = APIRouter(tags=["meta"])
 
 
 @router.get("/health")
-def health(db: Session = Depends(get_db)) -> dict[str, str]:
+def health(db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
     db.execute(text("SELECT 1"))
     return {"status": "ok", "version": __version__}
 
@@ -54,7 +54,7 @@ BADGE = """<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role=
 
 
 @router.get("/badge/{job_id}.svg", include_in_schema=False)
-def badge(job_id: str, db: Session = Depends(get_db)) -> Response:
+def badge(job_id: str, db: Session = Depends(get_db, scope="function")) -> Response:
     job = db.get(Job, job_id)
     if job is None or job.outcome is None:
         label, color = "unknown", "#6b6359"

@@ -122,3 +122,27 @@ def test_badge_is_public_svg(client, auth):
     job_id = _create(client, auth).json()["id"]
     r = client.get(f"/api/v1/badge/{job_id}.svg")
     assert r.headers["content-type"].startswith("image/svg+xml") and b"repo2prod" in r.content
+
+
+def test_db_sessions_commit_before_the_response_is_sent():
+    """A request-scoped session commits after the response, so a client that uses a fresh
+    guest token at once can get a 401. Every route must use the function scope."""
+    from fastapi.routing import APIRoute
+
+    from app.api import auth, jobs, meta, webhooks
+    from app.db import get_db
+
+    def walk(dependant):
+        for dep in dependant.dependencies:
+            yield dep
+            yield from walk(dep)
+
+    checked = 0
+    routes = [r for m in (auth, jobs, meta, webhooks) for r in m.router.routes]
+    for route in routes:
+        if isinstance(route, APIRoute):
+            for dep in walk(route.dependant):
+                if dep.call is get_db:
+                    assert dep.scope == "function", route.path
+                    checked += 1
+    assert checked

@@ -81,6 +81,7 @@ def session_scope() -> Iterator[Session]:
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency."""
+    """FastAPI dependency. Declare it with scope="function" so the commit lands before the
+    response is sent: a client that uses a new guest token or job right away must find it."""
     with session_scope() as session:
         yield session

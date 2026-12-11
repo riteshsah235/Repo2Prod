@@ -19,7 +19,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/guest", response_model=GuestSession, status_code=status.HTTP_201_CREATED)
-def create_guest(request: Request, db: Session = Depends(get_db)) -> GuestSession:
+def create_guest(request: Request, db: Session = Depends(get_db, scope="function")) -> GuestSession:
     if not guest_limiter.allow(client_ip(request)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many new sessions; try later")
     token = new_token()
@@ -42,7 +42,7 @@ def runs_today(db: Session, user_id: str) -> int:
 
 
 @router.get("/me", response_model=Me)
-def me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Me:
+def me(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> Me:
     return Me(
         user_id=user.id,
         plan=user.plan,

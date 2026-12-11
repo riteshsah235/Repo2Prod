@@ -63,7 +63,7 @@ def create_job(
     response: Response,
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=100),
     user: User = Depends(current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Job:
     existing = db.scalar(
         select(Job)
@@ -107,7 +107,7 @@ def create_job(
 def list_jobs(
     limit: int = Query(20, ge=1, le=100),
     user: User = Depends(current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> list[Job]:
     return list(
         db.scalars(
@@ -117,7 +117,9 @@ def list_jobs(
 
 
 @router.get("/{job_id}", response_model=JobOut)
-def get_job(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Job:
+def get_job(
+    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
+) -> Job:
     return _owned_job(db, job_id, user)
 
 
@@ -128,7 +130,7 @@ async def stream_events(
     after: int = Query(0, ge=0),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     user: User = Depends(current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> StreamingResponse:
     _owned_job(db, job_id, user)
     db.close()  # do not hold a pooled connection for the whole stream
@@ -152,7 +154,7 @@ async def stream_events(
 
 @router.get("/{job_id}/diff", response_model=DiffOut)
 def get_diff(
-    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
 ) -> DiffOut:
     job = _owned_job(db, job_id, user)
     patch_path = artifacts_dir(get_settings(), job.id) / "changes.patch"
@@ -168,7 +170,10 @@ def get_diff(
 
 @router.get("/{job_id}/artifacts/{kind}")
 def download(
-    job_id: str, kind: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+    job_id: str,
+    kind: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db, scope="function"),
 ) -> FileResponse:
     job = _owned_job(db, job_id, user)
     names = {"patch": ("changes.patch", "text/x-diff"), "zip": ("repo.zip", "application/zip")}
@@ -183,7 +188,9 @@ def download(
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)
-def cancel(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Job:
+def cancel(
+    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
+) -> Job:
     job = _owned_job(db, job_id, user)
     if job.status.is_terminal:
         raise HTTPException(status.HTTP_409_CONFLICT, "This run has already finished")
@@ -204,7 +211,9 @@ def cancel(job_id: str, user: User = Depends(current_user), db: Session = Depend
 
 
 @router.post("/{job_id}/rerun", response_model=JobOut, status_code=status.HTTP_201_CREATED)
-def rerun(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Job:
+def rerun(
+    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
+) -> Job:
     old = _owned_job(db, job_id, user)
     if not old.status.is_terminal:
         raise HTTPException(status.HTTP_409_CONFLICT, "This run is still in progress")
