@@ -11,10 +11,14 @@ const languages = ref([
   { name: 'JavaScript / TypeScript', status: 'beta', detail: 'node:http service, node:test' },
   { name: 'Go', status: 'beta', detail: 'net/http service, go test' },
   { name: 'Java', status: 'beta', detail: 'JDK HttpServer, JUnit 5, Maven' },
+  { name: 'Rust', status: 'beta', detail: 'std-only HTTP service, cargo test' },
+  { name: 'Ruby', status: 'beta', detail: 'stdlib HTTP service, minitest' },
+  { name: 'PHP', status: 'beta', detail: 'built-in router, FrankenPHP image' },
   { name: 'Mixed repos', status: 'beta', detail: 'one adapter per folder, docker compose' },
-  { name: 'Kotlin, Rust, Ruby, PHP, C#', status: 'report', detail: 'readiness report as a Draft PR' },
+  { name: 'C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++', status: 'build', detail: 'build, test, boot, Dockerfile and CI' },
+  { name: 'Static sites, any Dockerfile, every other language', status: 'any', detail: 'nginx image, CI, or a starter Dockerfile and report' },
 ])
-const STATUS_TONE = { stable: 'text-green', beta: 'text-blue', report: 'text-ink-2' }
+const STATUS_TONE = { stable: 'text-green', beta: 'text-blue', build: 'text-mustard', any: 'text-ink-2', report: 'text-ink-2' }
 onMounted(async () => {
   try { languages.value = (await api.meta()).languages } catch { /* keep defaults */ }
 })
@@ -43,7 +47,7 @@ const faqs = [
   { q: 'What does “production-ready” mean here?', a: 'Your logic lives in importable modules, configuration comes from environment variables, there is an HTTP API with a health check, a pinned dependency list, a Dockerfile, a CI workflow, tests with coverage and a README. Every one of those is checked by a gate before the PR is marked ready.' },
   { q: 'How do you know the refactor did not break anything?', a: 'Before changing a line, Repo2Prod runs your original functions on sample inputs and records the outputs. Those become golden tests. If the new code returns anything different, the behaviour gate fails and you get a draft PR instead.' },
   { q: 'Does it need an AI key?', a: 'No. Analysis, extraction, packaging, testing and the gates are deterministic. When an Anthropic key is configured, a coding agent also attempts to repair failing gates, inside the same budget.' },
-  { q: 'Which languages work?', a: 'Python and Jupyter, JavaScript and TypeScript, Go and Java get the full treatment: golden tests, an HTTP service built on the standard library, a Dockerfile and CI. A repo with several languages gets one adapter per folder and a docker-compose file. Anything else gets a readiness report: what the repo has, secrets found, a starter Dockerfile and a checklist.' },
+  { q: 'Which languages work?', a: 'Every repo gets a result. Python and Jupyter, JavaScript and TypeScript, Go, Java, Rust, Ruby and PHP get the full treatment: golden tests recorded from your code, an HTTP service built on the standard library, a Dockerfile and CI. C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and booted with their own toolchain and shipped with a Dockerfile and CI. Static sites are served by nginx, a repo with its own Dockerfile keeps it, and any other language gets a starter Dockerfile, CI and a readiness report. A repo with several languages gets one adapter per folder and a docker-compose file.' },
   { q: 'Where does my code go?', a: 'It is cloned into a temporary workspace, processed in a sandbox and deleted when the run ends. Only the diff, logs and scorecard are kept, for 30 days.' },
 ]
 </script>
@@ -54,7 +58,7 @@ const faqs = [
     <section id="try" class="wrap pt-10 pb-16 sm:pt-16 lg:pt-20">
       <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div>
-          <p class="kicker mb-5">Open beta · Python, JS/TS, Go, Java</p>
+          <p class="kicker mb-5">Open beta · every language, every repo</p>
           <h1 class="display text-[clamp(2.7rem,8.2vw,5.6rem)]">
             Messy prototype in.<br />
             <span class="text-red">Tested service</span> out.
@@ -155,8 +159,8 @@ POST /run/score {"values": [1, 2, 3]}  <span class="text-green">→ 3.4641</span
     <section id="languages" class="wrap py-16">
       <SectionHead num="05" kicker="Languages" title="One core, one adapter per language.">
         Each adapter knows one language and ships behind its own gates. Repos with several
-        languages get one adapter per folder; languages still on the roadmap get a readiness
-        report instead of an error.
+        languages get one adapter per folder, and a repo in any other language still gets a
+        Dockerfile, CI and a readiness report instead of an error.
       </SectionHead>
       <ul class="card max-w-2xl divide-y divide-rule/60">
         <li v-for="l in languages" :key="l.name" class="flex items-center justify-between gap-4 px-5 py-3.5">

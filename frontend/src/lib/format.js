@@ -51,7 +51,10 @@ export function isGithubUrl(value) {
 export const MODE_LABELS = {
   library: 'Functions wrapped in a new HTTP service',
   service: 'Existing server, hardened in place',
-  report: 'Readiness report only',
+  app: 'Built, tested and containerised as it is',
+  static: 'Static site, served by nginx',
+  container: 'Your Dockerfile, with CI and checks',
+  report: 'Readiness report and starter files',
 }
 
 /** Mixed repos prefix gates with their folder ("api/tests", "api · Tests pass"). */

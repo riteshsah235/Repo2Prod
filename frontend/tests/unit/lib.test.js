@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseSSE } from '../../src/lib/sse.js'
-import { duration, groupGates, isGithubUrl, stageIndex, statusMeta, STAGES } from '../../src/lib/format.js'
+import { duration, groupGates, isGithubUrl, MODE_LABELS, stageIndex, statusMeta, STAGES } from '../../src/lib/format.js'
 
 describe('parseSSE', () => {
   it('parses complete events and keeps the partial tail', () => {
@@ -65,5 +65,13 @@ describe('groupGates', () => {
     ])
     expect(groups.map((g) => g.part)).toEqual(['api', 'web'])
     expect(groups[0].gates.map((g) => g.label)).toEqual(['Tests pass', 'Service boots'])
+  })
+})
+
+describe('run modes', () => {
+  it('labels every mode the backend reports', () => {
+    for (const mode of ['library', 'service', 'app', 'static', 'container', 'report']) {
+      expect(MODE_LABELS[mode]).toBeTruthy()
+    }
   })
 })

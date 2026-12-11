@@ -6,7 +6,11 @@ const TS_REPO = `${DEMOS}/shop-pricing-ts`
 const GO_REPO = `${DEMOS}/textkit-go`
 const JAVA_REPO = `${DEMOS}/geometry-java`
 const MIXED_REPO = `${DEMOS}/mixed-stack`
-const RUST_REPO = `${DEMOS}/rust-cli`
+const RUST_REPO = `${DEMOS}/stats-rust`
+const RUBY_REPO = `${DEMOS}/pricing-ruby`
+const PHP_REPO = `${DEMOS}/geometry-php`
+const SITE_REPO = `${DEMOS}/landing-site`
+const HASKELL_REPO = `${DEMOS}/hello-haskell`
 
 async function noHorizontalOverflow(page) {
   // body clips overflow-x, so also look for any element poking past the viewport edge
@@ -125,7 +129,13 @@ test('TypeScript library becomes a service with its endpoints listed', async ({ 
   expect(errors).toEqual([])
 })
 
-for (const [name, repo, file] of [['Go', GO_REPO, 'cmd/service/main.go'], ['Java', JAVA_REPO, 'ApiServer.java']]) {
+for (const [name, repo, file] of [
+  ['Go', GO_REPO, 'cmd/service/main.go'],
+  ['Java', JAVA_REPO, 'ApiServer.java'],
+  ['Rust', RUST_REPO, 'src/bin/repo2prod-service.rs'],
+  ['Ruby', RUBY_REPO, 'service/server.rb'],
+  ['PHP', PHP_REPO, 'service/index.php'],
+]) {
   test(`${name} repo reaches every gate`, async ({ page }) => {
     const errors = collectErrors(page)
     await startRun(page, repo)
@@ -159,11 +169,25 @@ test('mixed repo gets one adapter per folder', async ({ page }, info) => {
   expect(errors).toEqual([])
 })
 
-test('unsupported language gets a readiness report', async ({ page }) => {
-  await startRun(page, RUST_REPO)
+test('static site is packaged with nginx', async ({ page }) => {
+  const errors = collectErrors(page)
+  await startRun(page, SITE_REPO)
+  await expect(page.getByTestId('run-headline')).toHaveText(/Every gate passed/, { timeout: 60_000 })
+  await expect(page.getByTestId('run-mode')).toHaveText(/Static site/)
+  await expect(page.getByTestId('gates')).toContainText('Local links resolve')
+  await noHorizontalOverflow(page)
+  await page.getByRole('tab', { name: /Changes/ }).click()
+  await expect(page.getByTestId('diff')).toContainText('Dockerfile')
+  expect(errors).toEqual([])
+})
+
+test('language without an adapter gets starter files and a report', async ({ page }) => {
+  await startRun(page, HASKELL_REPO)
   await expect(page.getByTestId('run-headline')).toHaveText(/Readiness report/, { timeout: 60_000 })
   await expect(page.getByTestId('status-pill').first()).toHaveText(/Report/)
-  await expect(page.getByTestId('run-mode')).toHaveText(/Readiness report only/)
+  await expect(page.getByTestId('run-mode')).toHaveText(/Readiness report and starter files/)
+  await page.getByRole('tab', { name: /Changes/ }).click()
+  await expect(page.getByTestId('diff')).toContainText('REPO2PROD_REPORT.md')
 })
 
 test('unknown pages show a friendly 404', async ({ page }) => {
