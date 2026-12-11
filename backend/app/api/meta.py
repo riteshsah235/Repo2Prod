@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.integrations.github import GitHubClient
 from app.models import Job
+from app.sandbox import sandbox_status
 from app.schemas import Meta
 
 router = APIRouter(tags=["meta"])
@@ -27,6 +28,7 @@ def health(db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
 @router.get("/meta", response_model=Meta)
 def meta() -> Meta:
     s = get_settings()
+    sandbox = sandbox_status(s)
     return Meta(
         version=__version__,
         languages=supported_languages(),
@@ -41,9 +43,10 @@ def meta() -> Meta:
             "llm": s.llm_enabled,
             "github": GitHubClient(s).configured,
             "sandbox": s.sandbox_backend,
-            "sandbox_ready": s.sandbox_is_safe,
+            "sandbox_ready": sandbox["ready"],
             "local_repos": s.allow_local_repos,
         },
+        sandbox={k: v for k, v in sandbox.items() if k != "reason" or v},
     )
 
 

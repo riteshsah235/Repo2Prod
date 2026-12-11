@@ -17,6 +17,21 @@ services:
         value: "true"
       - key: FREE_DAILY_RUNS
         value: "10"
+      # Sized for 0.1 CPU / 512 MB (see docs/SANDBOX.md). The server keeps ~200 MB.
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      - key: SANDBOX_MEMORY_MB
+        value: "300"
+      - key: SANDBOX_TOTAL_MEMORY_MB
+        value: "300"
+      - key: SANDBOX_MAX_PROCESSES
+        value: "128"
+      - key: SANDBOX_DISK_MB
+        value: "1536"
+      - key: JOB_TIMEOUT_SECONDS
+        value: "1500"
+      - key: STEP_TIMEOUT_SECONDS
+        value: "600"
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: GITHUB_APP_ID

@@ -3,7 +3,7 @@
 set -eu
 
 DATA_DIR="${DATA_DIR:-/data}"
-mkdir -p "$DATA_DIR/workspaces" "$DATA_DIR/artifacts" "$DATA_DIR/uv-cache" "$DATA_DIR/db"
+mkdir -p "$DATA_DIR/workspaces" "$DATA_DIR/artifacts" "$DATA_DIR/db"
 # Sandboxed code may enter its own workspace but must never list other jobs or read artifacts.
 chmod 711 "$DATA_DIR" "$DATA_DIR/workspaces"
 chmod 700 "$DATA_DIR/artifacts" "$DATA_DIR/db"

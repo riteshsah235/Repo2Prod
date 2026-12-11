@@ -26,7 +26,7 @@ from app.pipeline.context import (
 )
 from app.pipeline.llm import LlmClient
 from app.pipeline.publisher import build_artifacts, pr_body, publish
-from app.sandbox import get_sandbox
+from app.sandbox import get_sandbox, sandbox_status
 
 logger = logging.getLogger(__name__)
 SCORECARD_FIELDS = {c.name for c in Scorecard.__table__.columns} - {"job_id"}
@@ -148,13 +148,15 @@ class JobRunner:
             self._stop.set()
             if workspace.exists() and not self.settings.keep_workspaces:
                 shutil.rmtree(workspace, ignore_errors=True)
+                shutil.rmtree(ctx.git_dir, ignore_errors=True)
 
     def _pipeline(self, ctx: PipelineContext) -> None:
         settings = self.settings
-        if not settings.sandbox_is_safe:
+        sandbox = sandbox_status(settings)
+        if not sandbox["ready"]:
             raise PipelineError(
-                "This server has no isolated sandbox configured, so it will not run repository "
-                "code. Set SANDBOX_BACKEND=docker (or a microVM provider)."
+                "This server's sandbox is not safe enough to run repository code: "
+                f"{sandbox['reason']}."
             )
         # 1. Clone (no LLM)
         self._stage(ctx, JobStatus.CLONING, f"Cloning {ctx.repo_full_name}")
@@ -192,7 +194,7 @@ class JobRunner:
                 f"Secret found: {s.rule} in {s.file}:{s.line} ({s.masked})",
                 level="warning",
             )
-        ws.make_working_copy(ctx.repo_dir, ctx.out_dir)
+        ws.make_working_copy(ctx.repo_dir, ctx.out_dir, ctx.git_dir)
 
         # 2. Analyze
         self._stage(ctx, JobStatus.ANALYZING, "Analyzing code (no AI involved yet)")

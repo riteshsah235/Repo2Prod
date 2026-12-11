@@ -31,7 +31,9 @@ class CommandResult:
 
 class Sandbox(Protocol):
     name: str
-    is_isolated: bool
+
+    @property
+    def is_isolated(self) -> bool: ...
 
     def run(
         self,
@@ -56,4 +58,38 @@ def get_sandbox() -> Sandbox:
         )
     from app.sandbox.local import LocalSandbox
 
-    return LocalSandbox(run_as_user=settings.sandbox_run_as_user)
+    return LocalSandbox(settings)
+
+
+def sandbox_status(settings=None) -> dict:
+    """What isolation this server gives repository code, and whether it may run strangers' code."""
+    from app.config import get_settings
+
+    s = settings or get_settings()
+    if s.sandbox_backend == "docker":
+        return {
+            "backend": "docker",
+            "isolation": f"container {s.sandbox_docker_runtime}".strip(),
+            "network": "none for tests; bridge for installs",
+            "ready": True,
+            "reason": "",
+        }
+    from app.sandbox.local import LocalSandbox
+
+    box = LocalSandbox(s)
+    info = box.describe()
+    ready, reason = True, ""
+    if s.environment == "production" and not s.sandbox_allow_unsafe_local:
+        if box.run_as is None:
+            ready = False
+            reason = "SANDBOX_RUN_AS_USER is not set or the server is not root"
+        elif not box.is_isolated and not s.sandbox_allow_weak_isolation:
+            ready = False
+            reason = (
+                "this host does not allow Linux namespaces, so code cannot get a private "
+                "network; set SANDBOX_ALLOW_WEAK_ISOLATION=true to accept the basic tier"
+            )
+        elif s.sandbox_isolation == "namespaces" and not box.is_isolated:
+            ready, reason = False, "SANDBOX_ISOLATION=namespaces but namespaces are unavailable"
+    info.update(ready=ready, reason=reason)
+    return info

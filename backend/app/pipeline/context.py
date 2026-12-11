@@ -83,6 +83,21 @@ class PipelineContext:
         self.out_dir = self.workspace / "output"
 
     @property
+    def cache_dir(self) -> Path:
+        """Package caches. Shared between jobs only where the server allows it (not production),
+        so one repository can never poison the dependencies another repository runs with."""
+        return (
+            self.settings.cache_dir if self.settings.shared_cache else self.workspace / "cache"
+        ).resolve()
+
+    @property
+    def git_dir(self) -> Path:
+        """The working copy's git metadata, kept outside the workspace the sandbox can write:
+        a hook, filter or fsmonitor planted in .git/config would otherwise run as the server
+        the next time it calls git."""
+        return (self.settings.data_dir / "gitdirs" / self.job_id).resolve()
+
+    @property
     def log_prefix(self) -> str:
         return f"[{self.part}] " if self.part else ""
 

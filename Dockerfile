@@ -4,7 +4,7 @@
 ARG WITH_DOTNET=false
 
 # ---- 1. Build the frontend -------------------------------------------------------------
-FROM node:22-slim AS web
+FROM node:24-slim AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -31,9 +31,9 @@ RUN apt-get update \
 
 # Toolchains for the JavaScript / TypeScript, Go, Java, Kotlin, Rust and PHP adapters. Each is
 # copied from its official image, so versions match the Dockerfiles Repo2Prod generates.
-COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
-COPY --from=node:22-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-COPY --from=golang:1.24 /usr/local/go /usr/local/go
+COPY --from=node:24-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=golang:1.27 /usr/local/go /usr/local/go
 COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
 COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
 COPY --from=gradle:8-jdk21 /opt/gradle /opt/gradle

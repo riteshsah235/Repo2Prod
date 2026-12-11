@@ -29,10 +29,29 @@ class Settings(BaseSettings):
     sandbox_docker_image: str = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
     sandbox_docker_runtime: str = ""
     allow_local_repos: bool = False
-    # The local backend is not a security boundary. In production it must be opted into.
-    sandbox_allow_unsafe_local: bool = False
     # Run sandboxed commands as this unprivileged user (needs the server to run as root).
     sandbox_run_as_user: str = ""
+    # auto: strongest isolation the host allows; namespaces: refuse jobs without it;
+    # basic: privilege drop + Landlock + seccomp only (no private network or filesystem view).
+    sandbox_isolation: Literal["auto", "namespaces", "basic"] = "auto"
+    # Production refuses to run strangers' code without namespaces. Setting this accepts the
+    # weaker "basic" tier, where IP sockets are blocked outright for tests and boot checks.
+    sandbox_allow_weak_isolation: bool = False
+    # Escape hatch for trusted single-user setups: run even with no isolation at all.
+    sandbox_allow_unsafe_local: bool = False
+    sandbox_memory_mb: int = 2048  # writable memory per process (RLIMIT_DATA)
+    sandbox_max_processes: int = 512  # per sandbox user (RLIMIT_NPROC)
+    # All sandbox processes together (resident memory), checked twice a second. 0 = off. Set it
+    # on small hosts: a 512 MB Render instance is killed outright if a job eats the memory.
+    sandbox_total_memory_mb: int = 0
+    sandbox_disk_mb: int = 3072  # whole job workspace, checked while commands run
+    sandbox_max_file_mb: int = 1024  # largest single file (RLIMIT_FSIZE)
+    sandbox_max_output_kb: int = 1024  # stdout/stderr kept per command (the rest is dropped)
+    # Extra hosts installs may reach, on top of the package-registry allowlist.
+    sandbox_egress_allow: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Share package caches between jobs. Faster, but one job could poison another's cache, so
+    # it defaults to on only outside production.
+    sandbox_shared_cache: bool | None = None
     keep_workspaces: bool = False  # debugging only: keep cloned code after a job
 
     # Limits and budgets
@@ -62,7 +81,7 @@ class Settings(BaseSettings):
     github_token: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "sandbox_egress_allow", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip().startswith("["):
@@ -74,6 +93,7 @@ class Settings(BaseSettings):
         "github_token",
         "github_webhook_secret",
         "github_app_private_key",
+        "sandbox_shared_cache",
         mode="before",
     )
     @classmethod
@@ -98,13 +118,10 @@ class Settings(BaseSettings):
         return self.data_dir / "cache"
 
     @property
-    def sandbox_is_safe(self) -> bool:
-        return (
-            self.sandbox_backend != "local"
-            or self.environment != "production"
-            or self.sandbox_allow_unsafe_local
-            or bool(self.sandbox_run_as_user)
-        )
+    def shared_cache(self) -> bool:
+        if self.sandbox_shared_cache is not None:
+            return self.sandbox_shared_cache
+        return self.environment != "production"
 
     @property
     def github_app_key(self) -> str | None:

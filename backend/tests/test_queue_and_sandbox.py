@@ -92,13 +92,17 @@ def test_docker_sandbox_flags_lock_the_container_down(tmp_path: Path):
 
 
 def test_production_refuses_unisolated_local_sandbox(isolated_settings):
+    from app.sandbox import sandbox_status
+
     isolated_settings.environment = "production"
-    assert not isolated_settings.sandbox_is_safe
+    isolated_settings.sandbox_run_as_user = ""
+    status = sandbox_status(isolated_settings)
+    assert not status["ready"] and "SANDBOX_RUN_AS_USER" in status["reason"]
     isolated_settings.sandbox_allow_unsafe_local = True
-    assert isolated_settings.sandbox_is_safe
+    assert sandbox_status(isolated_settings)["ready"]
     isolated_settings.sandbox_backend = "docker"
     isolated_settings.sandbox_allow_unsafe_local = False
-    assert isolated_settings.sandbox_is_safe
+    assert sandbox_status(isolated_settings)["ready"]
 
 
 @pytest.mark.skipif(
@@ -122,7 +126,7 @@ def test_run_as_user_cannot_read_server_environment():
         "try:\n"
         f"    open('/proc/{os.getpid()}/environ').read()\n"
         "    print('LEAK')\n"
-        "except PermissionError:\n"
+        "except (PermissionError, FileNotFoundError):\n"
         "    print('DENIED')\n"
         "open('out.txt', 'w').write('ok')\n"
     )
@@ -134,9 +138,3 @@ def test_run_as_user_cannot_read_server_environment():
     assert verdict == "DENIED"
     assert (tmp_path / "out.txt").read_text() == "ok"
     shutil.rmtree(tmp_path)
-
-
-def test_run_as_user_marks_production_sandbox_safe(isolated_settings):
-    isolated_settings.environment = "production"
-    isolated_settings.sandbox_run_as_user = "sandbox"
-    assert isolated_settings.sandbox_is_safe

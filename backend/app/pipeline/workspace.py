@@ -87,7 +87,11 @@ def _git_env() -> dict[str, str]:
 
 
 def run_git(
-    args: list[str], cwd: Path | None = None, timeout: int = 120, token: str | None = None
+    args: list[str],
+    cwd: Path | None = None,
+    timeout: int = 120,
+    token: str | None = None,
+    git_dir: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cmd = [
         "git",
@@ -97,7 +101,14 @@ def run_git(
         "core.symlinks=false",
         "-c",
         "advice.detachedHead=false",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
     ]
+    if git_dir is not None:
+        # The work tree belongs to the sandbox user; the git dir is the server's own.
+        cmd += ["-c", "safe.directory=*", "--git-dir", str(git_dir), "--work-tree", str(cwd)]
     if token:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         cmd += ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
@@ -183,9 +194,15 @@ def head_info(repo: Path) -> tuple[str | None, str | None]:
     return sha, date
 
 
-def make_working_copy(src: Path, dest: Path) -> None:
-    shutil.copytree(src, dest, symlinks=False)
-    exclude = dest / ".git" / "info" / "exclude"
+def make_working_copy(src: Path, dest: Path, git_dir: Path) -> None:
+    """Copy the clone to the output folder and move both copies' git metadata out of the
+    workspace, where code from the repository can never write to it."""
+    shutil.copytree(src, dest, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+    git_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(git_dir, ignore_errors=True)
+    shutil.copytree(src / ".git", git_dir, symlinks=False)
+    shutil.rmtree(src / ".git", ignore_errors=True)
+    exclude = git_dir / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     with exclude.open("a") as fh:
         fh.write(

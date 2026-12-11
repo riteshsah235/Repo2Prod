@@ -29,10 +29,10 @@ jobs:
       # Toolchains for the adapters' end-to-end tests.
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache: false
       - uses: actions/setup-java@v5
         with:
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -82,12 +82,12 @@ jobs:
           python-version: "3.13"
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache: false
       - uses: actions/setup-java@v5
         with:
@@ -150,5 +150,12 @@ jobs:
             && mvn -v | head -1 && gradle --version | grep Gradle && cargo --version \
             && ruby --version && bundle --version && php --version | head -1 \
             && composer --version && cmake --version | head -1 && cc --version | head -1'
+      - name: Sandbox self-test under Docker's default security profile (basic tier)
+        run: docker exec r2p python -m app.sandbox.selftest --no-network
+      - name: Sandbox self-test with seccomp unconfined (user-namespace tier)
+        run: |
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --entrypoint python repo2prod -m app.sandbox.selftest \
+            || echo "::warning::This runner's kernel did not allow user namespaces in a container"
       - if: failure()
         run: docker logs r2p || true
