@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.3.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.4.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -26,9 +26,10 @@ click. It moves the logic into importable modules, moves secrets and paths into 
 everything in an API with a Dockerfile, CI and a free deploy file, and only calls the result
 ready when hard checks pass.
 
-Every repository gets a useful result. Python and Jupyter are stable; JavaScript / TypeScript,
-Go, Java, Rust, Ruby and PHP get the full treatment in beta; C#, Kotlin, Scala, Swift, Elixir,
-Dart and C/C++ are built, tested, booted and containerised with their own toolchain. Static
+Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust
+and Ruby are stable, measured on a benchmark of real public repositories; Java and PHP get the
+full treatment in beta; C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
+booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
 readiness report instead of an error.
@@ -129,7 +130,12 @@ system setting and can be switched from the top bar.
 ### Proof, not promises
 
 - **Golden tests**: the original functions are run in the sandbox first and their outputs
-  are recorded, then the refactored code must reproduce them exactly, in every language
+  are recorded, then the refactored code must reproduce them exactly, in every language. Each
+  recording runs twice, in reverse order, so values that change between processes or depend
+  on earlier calls never become flaky tests
+- **Fair to your code**: when a check the project already had (its own tests, lint, `go vet`,
+  `tsc`) fails, Repo2Prod runs it on an untouched copy too. A failure the original already had
+  is reported, not blamed on the refactor
 - **Frozen tests**: once generated, tests are hashed. The repair loop may only edit source
   files, and skipped or assert-free tests fail a gate
 - **Before and after scorecard** measured by tools: coverage (pytest-cov, `node --test`,
@@ -153,8 +159,12 @@ system setting and can be switched from the top bar.
 - Idempotent job creation, per-user daily and concurrent limits, rate-limited sign-ups
 - Pluggable language adapters behind one interface, sharing one service kit for golden
   tests, boot checks, secrets, Dockerfile, CI and docs
-- Shared, per-worker caches for uv, npm, Go modules, Maven, Gradle, Cargo, Bundler, Composer,
-  NuGet and Hex, so repeat runs stay fast
+- Caches for uv, npm, Go modules, Maven, Gradle, Cargo, Bundler, Composer, NuGet and Hex:
+  shared in development so repeat runs stay fast, per job in production so one repository
+  cannot poison another's dependencies
+- A sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist and resource
+  limits, plus a selftest that attacks it from the inside
+- A benchmark of 57 pinned public repositories that decides when a language is stable
 
 ## How it works
 
@@ -200,7 +210,7 @@ Each adapter adds its own toolchain's checks:
 
 | Language | Language gates |
 | --- | --- |
-| Python + Jupyter | Lint (ruff `E9`, `F`), formatting (ruff), pytest with coverage, type check (ty, when installed) |
+| Python + Jupyter | Lint (ruff `E9`, `F`, new findings only), formatting (ruff), pytest with coverage, type check (ty, when installed) |
 | JavaScript / TypeScript | Syntax (`node --check`), type check (`tsc`, when configured), `node --test` with coverage, existing `npm test` |
 | Go | Formatting (`gofmt`), `go vet`, `go build`, `go test` with coverage |
 | Java | Compiles (`mvn compile`, or Gradle), JUnit 5 tests with JaCoCo coverage |
@@ -250,11 +260,11 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | Language | Status | Generated service | Tests |
 | --- | --- | --- | --- |
 | Python + Jupyter | **Stable** | FastAPI, typed schemas | pytest + pytest-cov |
-| JavaScript / TypeScript | **Beta** | `node:http`, no dependencies (Node 22.18+) | `node:test`, built-in coverage |
-| Go | **Beta** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
+| JavaScript / TypeScript | **Stable** | `node:http`, no dependencies (Node 22.18+, Node 24 in the image) | `node:test`, built-in coverage |
+| Go | **Stable** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
 | Java | **Beta** | JDK `HttpServer` (Java 21) | JUnit 5 + JaCoCo, Maven |
-| Rust | **Beta** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
-| Ruby | **Beta** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
+| Rust | **Stable** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
+| Ruby | **Stable** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
 | PHP | **Beta** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
 | Mixed repositories | **Beta** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
 | C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++ | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
@@ -272,8 +282,29 @@ Every adapter works in one of these modes, shown on the run page:
   without a web service blueprint.
 - **Static, container and report modes** come from the generic adapter described above.
 
-Beta adapters pass the bundled demo repositories end to end; a language moves to stable once
-its adapter passes its own benchmark of real repositories.
+### Benchmark
+
+A language is **stable** when at least 80% of its repositories in the real-repo benchmark open
+a ready pull request and none crash. The benchmark runs 57 pinned public repositories through
+the full pipeline in the production sandbox (`python scripts/benchmark.py`); every repo, its
+failing gates and the reason for each draft are in
+[backend/benchmark/RESULTS.md](backend/benchmark/RESULTS.md).
+
+| Language | Repos | Ready | Pass rate | Status |
+| --- | --- | --- | --- | --- |
+| Python + Jupyter | 16 | 14 | 88% | Stable |
+| JavaScript / TypeScript | 12 | 11 | 92% | Stable |
+| Go | 8 | 8 | 100% | Stable |
+| Rust | 4 | 4 | 100% | Stable |
+| Ruby | 5 | 5 | 100% | Stable |
+| Java | 6 | 4 | 67% | Beta |
+| PHP | 4 | 2 | 50% | Beta |
+| Kotlin | 2 | 0 | 0% | Build |
+
+No run crashed: every draft finished with a report that names the failing gate. Most of the
+remaining drafts come from the repositories' age or from the benchmark machine's network
+(a blocked snapshot repository, GitHub's download API and a Maven Central rate limit), not
+from the adapters; the results page lists each one.
 
 ## Tech stack
 
@@ -317,13 +348,14 @@ Repo2Prod/
 │   │   ├── integrations/     # GitHub App / token client
 │   │   ├── pipeline/         # State machine, workspace, publisher, optional LLM
 │   │   ├── queue/            # Postgres job queue
-│   │   ├── sandbox/          # local and docker sandboxes
+│   │   ├── sandbox/          # Launcher (namespaces, seccomp, Landlock), egress proxy, selftest
 │   │   ├── config.py         # All settings, from environment variables
 │   │   ├── models.py         # users, jobs, job_events, scorecards, llm_usage
 │   │   ├── worker.py         # Job worker (embedded or standalone)
 │   │   └── main.py           # App factory, security headers, SPA serving
+│   ├── benchmark/            # Pinned real repositories, results and notes
 │   ├── migrations/           # Alembic migrations
-│   ├── scripts/              # Demo repository generator
+│   ├── scripts/              # Demo repository generator and benchmark runner
 │   ├── tests/                # Unit, API and end-to-end pipeline tests
 │   └── pyproject.toml        # Dependencies (uv) and ruff config
 ├── frontend/
@@ -334,7 +366,7 @@ Repo2Prod/
 │   ├── tests/                # Vitest unit tests and Playwright e2e tests
 │   └── playwright.config.js  # Phone, tablet, laptop and desktop profiles
 ├── deploy/entrypoint.sh      # Container start: data folders, migrations, api or worker
-├── docs/                     # README screenshots
+├── docs/                     # Sandbox design (SANDBOX.md) and README screenshots
 ├── Dockerfile                # Single image: built UI + API + worker
 ├── docker-compose.yml        # Postgres + API + separate worker
 ├── render.yaml               # Render Blueprint (free plan)
@@ -506,14 +538,16 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (78 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue and sandbox, API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, and an oversized repo |
+| Backend (86 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, and an oversized repo |
 | Frontend unit (9 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
 
 `make e2e` expects the API on `:8000` (with `ALLOW_LOCAL_REPOS=true` and the demo repos) and
-`npm run preview` on `:4173`. Set `CHROME_PATH` to use an installed Chrome. CI installs the
-toolchains, runs all three suites on every push and pull request, and builds the production
-image and checks that it starts and has every toolchain.
+`npm run preview` on `:4173`. The real-repo benchmark is separate and slower: `cd backend &&
+python scripts/benchmark.py --jobs 3` (see [Benchmark](#benchmark)). Set `CHROME_PATH` to use
+an installed Chrome. CI installs the toolchains, runs all three suites on every push and pull
+request, and builds the production image, checks that it starts and has every toolchain, and
+runs the sandbox selftest inside it.
 
 ## Deployment
 
@@ -547,6 +581,11 @@ comments.
 | `EMBEDDED_WORKER` | `true` | Run the worker inside the API process |
 | `SANDBOX_BACKEND` | `local` | `local` or `docker` |
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for sandboxed commands |
+| `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse to run without them) or `basic` |
+| `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier when namespaces are unavailable |
+| `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `2048` / no cap | Memory per process and for the whole job |
+| `SANDBOX_DISK_MB` / `SANDBOX_MAX_PROCESSES` | `3072` / `512` | Disk quota and process limit per job |
+| `SANDBOX_EGRESS_ALLOW` | built-in registries | Extra hosts installs may reach (comma-separated) |
 | `FREE_DAILY_RUNS` / `FREE_CONCURRENT_JOBS` | `10` / `1` | Per-user limits |
 | `MAX_REPO_MB` / `MAX_SOURCE_FILES` | `50` / `100` | Repository caps |
 | `ANTHROPIC_API_KEY` | empty | Enables healing and README prose |
@@ -557,16 +596,34 @@ Without GitHub credentials, runs still produce the diff, patch and zip.
 
 ## Security model
 
-User code is untrusted, so it only ever runs inside a sandbox.
+User code is untrusted, so it only ever runs inside a sandbox. The full design, the selftest
+and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
 
+- **Local backend (the default):** every command goes through a small launcher that picks the
+  strongest isolation the host allows.
+  - *Namespaces* (root with `CAP_SYS_ADMIN`, or user namespaces): own network, PID, mount,
+    IPC and UTS namespaces. There is no network at all during tests and boot checks; installs
+    reach only an allowlist of package registries through an egress proxy. Server secrets,
+    the database, other jobs and the app source are hidden behind empty mounts.
+  - *Basic* (a default Docker container, probably what Render's free plan gives): the same
+    privilege drop, Landlock filesystem rules and seccomp filter, with outbound sockets
+    blocked by seccomp outside installs. Production refuses this tier unless
+    `SANDBOX_ALLOW_WEAK_ISOLATION=true`, because installs are not limited to the allowlist
+    there.
+  - Always: an unprivileged user (`SANDBOX_RUN_AS_USER`), `no_new_privs`, a seccomp filter
+    against kernel attack surface (`ptrace`, `mount`, `bpf`, new namespaces and more), memory,
+    process, file-size and output limits, a disk quota, a wall-clock timeout and a kill of the
+    whole process group, including daemons left behind. In production each job gets its own
+    package caches, so one repository cannot poison another's dependencies, and the job's git
+    metadata lives outside the workspace, where repository code cannot plant a git hook.
+- **Check it yourself:** `python -m app.sandbox.selftest` attacks the sandbox from the inside
+  (network, secrets, server files, privilege, limits) and prints a pass or fail per check. CI
+  runs it inside the production image.
 - **Docker backend:** `--network none`, all capabilities dropped, `no-new-privileges`, memory
   and process limits, optional gVisor (`SANDBOX_DOCKER_RUNTIME=runsc`).
-- **Local backend:** scrubbed environment, its own process group killed on timeout, resource
-  limits. In production it is refused unless commands drop to an unprivileged user
-  (`SANDBOX_RUN_AS_USER`, set by the Dockerfile), so user code cannot read the server's
-  environment, the database or other runs' artifacts.
 - **Secrets:** found secrets are masked in every log line, prompt, patch and PR, moved to
-  environment variables, and listed in the PR so they can be rotated.
+  environment variables, and listed in the PR so they can be rotated. Values in test files and
+  fixtures are listed too but left in place, because the tests compare against them.
 - **Repositories:** only `https://github.com/owner/repo` URLs, shallow clones, symlinks
   removed, size and file caps.
 - **Your code:** Repo2Prod pushes a branch and opens a pull request. It never pushes to your
@@ -576,10 +633,14 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 ## Known limitations
 
-- The local sandbox does not block network access. For public traffic at scale, use the
-  Docker backend or a microVM provider.
-- JavaScript / TypeScript, Go, Java, Rust, Ruby and PHP are in beta: library mode covers
-  functions that take and return JSON-friendly values. Rust wraps library crates only
+- In the basic tier (hosts without namespaces), package installs can reach any HTTPS
+  host. Namespaces, gVisor or a microVM close that gap for public traffic at scale.
+- A job on Render's free plan has about 300 MB of memory and a tenth of a CPU, so large
+  dependency trees (big Gradle or Composer projects) can time out or hit the memory limit.
+- PHP packages download from GitHub's API without a token, which is rate limited; projects
+  with many Composer dependencies can fall back to slow source clones.
+- Library mode covers functions that take and return JSON-friendly values. Java and PHP are
+  still in beta. Rust wraps library crates only
   (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
 - C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and containerised, but
   their functions are not wrapped and no golden tests are recorded. A worker without the
@@ -596,17 +657,19 @@ User code is untrusted, so it only ever runs inside a sandbox.
 
 ## Roadmap
 
-- Move the beta adapters to stable with real-repository benchmarks
+- Move Java, PHP and Kotlin to stable: more benchmark repositories, older JDKs for old builds,
+  and authenticated Composer downloads
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - Sign in with GitHub and one-click app install
-- A benchmark of 50 real student repositories per language
+- A benchmark of real student and hackathon repositories per language
 - Re-run from PR comments, and an MCP server for coding agents
 
 ## Releases
 
 | Version | Highlights |
 | --- | --- |
+| v0.4.0 | Safe for strangers' code and stable languages: sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist proxy, hidden server secrets, per-job caches, memory, disk, process and output limits, and a selftest that CI runs in the production image; Render free-tier sizing; a 57-repository real-world benchmark, with Python, JavaScript / TypeScript, Go, Rust and Ruby promoted to stable; golden tests recorded twice to drop flaky values; failures the original code already had are reported instead of blamed on the refactor |
 | v0.3.0 | Every repo, any language: Rust, Ruby and PHP adapters (beta) with golden tests and generated services; build, test, boot and Dockerfile profiles for C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++; static sites on nginx; existing Dockerfiles kept and checked; starter Dockerfiles and CI for twelve more languages; production image with the new toolchains and a CI job that builds it |
 | v0.2.0 | Multi-language: shared service kit, JavaScript / TypeScript, Go and Java adapters (beta), mixed-repository support with one adapter per part, readiness reports with a starter Dockerfile, grouped gates and parts on the run page |
 | v0.1.0 | First release: nine-stage pipeline, Python + Jupyter adapter, golden tests and quality gates, live web UI, single-container free deploy |

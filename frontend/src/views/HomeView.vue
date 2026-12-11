@@ -8,11 +8,11 @@ import { api } from '../lib/api.js'
 
 const languages = ref([
   { name: 'Python + Jupyter', status: 'stable', detail: 'FastAPI service, pytest' },
-  { name: 'JavaScript / TypeScript', status: 'beta', detail: 'node:http service, node:test' },
-  { name: 'Go', status: 'beta', detail: 'net/http service, go test' },
+  { name: 'JavaScript / TypeScript', status: 'stable', detail: 'node:http service, node:test' },
+  { name: 'Go', status: 'stable', detail: 'net/http service, go test' },
   { name: 'Java', status: 'beta', detail: 'JDK HttpServer, JUnit 5, Maven' },
-  { name: 'Rust', status: 'beta', detail: 'std-only HTTP service, cargo test' },
-  { name: 'Ruby', status: 'beta', detail: 'stdlib HTTP service, minitest' },
+  { name: 'Rust', status: 'stable', detail: 'std-only HTTP service, cargo test' },
+  { name: 'Ruby', status: 'stable', detail: 'stdlib HTTP service, minitest' },
   { name: 'PHP', status: 'beta', detail: 'built-in router, FrankenPHP image' },
   { name: 'Mixed repos', status: 'beta', detail: 'one adapter per folder, docker compose' },
   { name: 'C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++', status: 'build', detail: 'build, test, boot, Dockerfile and CI' },
@@ -38,7 +38,7 @@ const scorecard = [
   ['Avg. complexity', '1.3', '1.2'],
 ]
 const safety = [
-  { title: 'Sandboxed execution', body: 'Your code runs in a throwaway container with no network during tests and boot checks. Package installs may reach the package registry only.' },
+  { title: 'Sandboxed execution', body: 'Your code runs as an unprivileged user in its own namespaces, with no network during tests and boot checks. Installs reach only an allowlist of package registries, and time, memory, disk and process limits stop runaway jobs.' },
   { title: 'Secrets never leave', body: 'Keys are masked before any log or AI prompt, moved to environment variables, and listed in the PR so you can rotate them.' },
   { title: 'Tests are frozen', body: 'Once tests are generated, the repair loop may only edit source files. Skipped tests and assert-free tests fail a gate.' },
   { title: 'You always merge', body: 'Repo2Prod opens a branch and a pull request. It never pushes to your default branch.' },

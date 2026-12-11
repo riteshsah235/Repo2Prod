@@ -172,16 +172,21 @@ def select_adapter(repo: Path) -> tuple[LanguageAdapter, str]:
     return fallback, fallback.display_name
 
 
-# Rollout status: "stable" has been the default since v0.1.0; "beta" is verified end to end on
-# demo repos; "build" languages are built, tested, booted and containerised with their own
+# Rollout status: "stable" opens a ready PR for at least 80% of its real-repo benchmark
+# (backend/benchmark/RESULTS.md) with no crashes; "beta" is verified end to end on demo
+# repos; "build" languages are built, tested, booted and containerised with their own
 # toolchain (functions are not wrapped); "any" covers everything else.
 LANGUAGES = [
     {"name": "Python + Jupyter", "status": "stable", "detail": "FastAPI service, pytest"},
-    {"name": "JavaScript / TypeScript", "status": "beta", "detail": "node:http service, node:test"},
-    {"name": "Go", "status": "beta", "detail": "net/http service, go test"},
+    {
+        "name": "JavaScript / TypeScript",
+        "status": "stable",
+        "detail": "node:http service, node:test",
+    },
+    {"name": "Go", "status": "stable", "detail": "net/http service, go test"},
     {"name": "Java", "status": "beta", "detail": "JDK HttpServer, JUnit 5, Maven"},
-    {"name": "Rust", "status": "beta", "detail": "std-only HTTP service, cargo test"},
-    {"name": "Ruby", "status": "beta", "detail": "stdlib HTTP service, minitest"},
+    {"name": "Rust", "status": "stable", "detail": "std-only HTTP service, cargo test"},
+    {"name": "Ruby", "status": "stable", "detail": "stdlib HTTP service, minitest"},
     {"name": "PHP", "status": "beta", "detail": "built-in router, FrankenPHP image"},
     {
         "name": "Mixed repos",
