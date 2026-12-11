@@ -148,6 +148,8 @@ def test_unknown_language_gets_starter_files_and_a_report(tmp_path, isolated_set
     assert "haskell-actions/setup@v2" in files[".github/workflows/ci.yml"]
     assert "starter built on `haskell:9`" in files["REPO2PROD_REPORT.md"]
     assert FAKE_OPENAI_KEY not in files["Main.hs"]
+    docker = next(g for g in job.gates if g["name"] == "docker")
+    assert docker["skipped"] and "not built" in docker["summary"]
 
 
 def test_missing_toolchain_opens_a_draft_with_ci(tmp_path, isolated_settings, monkeypatch):

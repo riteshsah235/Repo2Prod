@@ -314,7 +314,21 @@ class GenericAdapter(ProfileAdapter):
                     skipped=True,
                 )
             )
-        gates += [self._gate_secrets(ctx), self._gate_docker(ctx)]
+        gates.append(self._gate_secrets(ctx))
+        if self.kind == "report":
+            # The starter Dockerfile is a sketch for an unsupported language. Building it
+            # pulls multi-GB toolchain images for no verdict, so leave it to the user's CI.
+            gates.append(
+                GateResult(
+                    "docker",
+                    "Docker image builds",
+                    True,
+                    "Starter Dockerfile is not built for a readiness report",
+                    skipped=True,
+                )
+            )
+        else:
+            gates.append(self._gate_docker(ctx))
         return gates
 
     def _gate_dockerfile(self, ctx: PipelineContext) -> GateResult:
