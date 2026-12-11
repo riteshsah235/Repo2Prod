@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.4.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.5.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -86,7 +86,9 @@ system setting and can be switched from the top bar.
 
 - **JavaScript / TypeScript:** pure exported functions are wrapped in a dependency-free
   `node:http` service; TypeScript runs through Node's built-in type stripping, tests use
-  `node:test` with built-in coverage, and `tsc` type-checks when the repo has a `tsconfig.json`
+  `node:test` with built-in coverage, and `tsc` type-checks when the repo has a `tsconfig.json`.
+  An existing server or framework app (Next.js, Nuxt, Express, ...) keeps its own start script;
+  its build script runs before the smoke test and boot check
 - **Go:** exported functions are found with `go/ast` and served from `cmd/service` with
   `net/http`; gates run `gofmt`, `go vet`, `go build` and `go test` with coverage, and the
   Dockerfile ships a static binary on distroless
@@ -177,7 +179,7 @@ flowchart LR
 
 | # | Stage | Job state | What happens |
 | --- | --- | --- | --- |
-| 1 | Clone | `CLONING` | Shallow clone, size and file caps, symlinks removed, secret scan |
+| 1 | Clone | `CLONING` | Shallow clone (any size), symlinks removed, secret scan |
 | 2 | Analyze | `ANALYZING` | Language census, adapter choice (or a split into parts), imports, entry points, hardcoded paths, complexity |
 | 3 | Record | `CHARACTERIZING` | Runs the original functions in the sandbox and records their outputs as golden cases |
 | 4 | Refactor | `REFACTORING` | Extracts logic into modules, rewrites paths and secrets to configuration |
@@ -211,7 +213,7 @@ Each adapter adds its own toolchain's checks:
 | Language | Language gates |
 | --- | --- |
 | Python + Jupyter | Lint (ruff `E9`, `F`, new findings only), formatting (ruff), pytest with coverage, type check (ty, when installed) |
-| JavaScript / TypeScript | Syntax (`node --check`), type check (`tsc`, when configured), `node --test` with coverage, existing `npm test` |
+| JavaScript / TypeScript | Syntax (`node --check`), type check (`tsc`, when configured), production build (`npm run build`, for apps that have one), `node --test` with coverage, existing `npm test` |
 | Go | Formatting (`gofmt`), `go vet`, `go build`, `go test` with coverage |
 | Java | Compiles (`mvn compile`, or Gradle), JUnit 5 tests with JaCoCo coverage |
 | Rust | Formatting (`cargo fmt`), `cargo build --all-targets`, `cargo test` (golden, API and the crate's own tests) |
@@ -249,7 +251,7 @@ stateDiagram-v2
 | `CLONING` to `PUBLISHING` | Active stages, shown live in the stepper |
 | `COMPLETED` | Finished with outcome **Ready** |
 | `NEEDS_REVIEW` | Finished with outcome **Draft** or **Report**: something is left for a human |
-| `FAILED` | Could not finish from any active state: invalid or oversized repo, timeout, or an internal error |
+| `FAILED` | Could not finish from any active state: invalid repo, an optional size cap, timeout, or an internal error |
 | `CANCELLED` | Stopped by the user; any queued or active run can be cancelled |
 
 Workers send a heartbeat while they run a job. A job whose worker disappears for two minutes
@@ -292,7 +294,7 @@ failing gates and the reason for each draft are in
 
 | Language | Repos | Ready | Pass rate | Status |
 | --- | --- | --- | --- | --- |
-| Python + Jupyter | 16 | 14 | 88% | Stable |
+| Python + Jupyter | 16 | 13 | 81% | Stable |
 | JavaScript / TypeScript | 12 | 11 | 92% | Stable |
 | Go | 8 | 8 | 100% | Stable |
 | Rust | 4 | 4 | 100% | Stable |
@@ -365,8 +367,10 @@ Repo2Prod/
 │   │   └── lib/              # API client, SSE client, formatting helpers
 │   ├── tests/                # Vitest unit tests and Playwright e2e tests
 │   └── playwright.config.js  # Phone, tablet, laptop and desktop profiles
-├── deploy/entrypoint.sh      # Container start: data folders, migrations, api or worker
-├── docs/                     # Sandbox design (SANDBOX.md) and README screenshots
+├── deploy/
+│   ├── entrypoint.sh         # Container start: data folders, migrations, api or worker
+│   └── worker/               # Compose file for a standalone worker VM
+├── docs/                     # Sandbox design, standalone worker, README screenshots
 ├── Dockerfile                # Single image: built UI + API + worker
 ├── docker-compose.yml        # Postgres + API + separate worker
 ├── render.yaml               # Render Blueprint (free plan)
@@ -538,7 +542,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (86 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, and an oversized repo |
+| Backend (89 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection |
 | Frontend unit (9 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
 
@@ -555,13 +559,21 @@ Everything runs on free tiers:
 
 | Piece | Service | Setup |
 | --- | --- | --- |
-| API, worker and UI | Render free web service | Blueprint from `render.yaml` (Docker) |
-| Database and queue | Neon free Postgres | Set `DATABASE_URL` |
+| UI and API | Render free web service | Blueprint from `render.yaml` (Docker) |
+| Job worker | A free VM (Oracle Cloud Always Free, arm64) | `deploy/worker/compose.yml`, see [docs/WORKER.md](docs/WORKER.md) |
+| Database, queue and downloads | Neon free Postgres | Set `DATABASE_URL` on both |
 | Frontend (optional) | Cloudflare Pages | Root `frontend`, build `npm run build`, output `dist`, set `VITE_API_BASE` to the API URL and add the Pages URL to `CORS_ORIGINS` |
 
 Notes:
 
 - Migrations run automatically when the container starts.
+- Render's free plan has no Linux namespaces, so jobs there get only the basic sandbox and
+  cannot reach Ready. The standalone worker runs them with the full sandbox and about 20
+  times the CPU. The API wakes it when a job is queued, so between jobs nothing polls the
+  database and Neon can suspend. For a quick trial, `EMBEDDED_WORKER=true` with
+  `SANDBOX_ALLOW_WEAK_ISOLATION=true` runs everything on Render.
+- Downloads (patch and zip) are stored in Postgres, so they survive Render restarts and work
+  when the worker runs elsewhere.
 - Render's free plan sleeps after 15 minutes without traffic, so the first visit after a
   pause takes about a minute.
 - Use Postgres in production. Render's free disk is wiped on every restart.
@@ -578,16 +590,18 @@ comments.
 | --- | --- | --- |
 | `DATABASE_URL` | SQLite file | Postgres URL in production |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed origins |
-| `EMBEDDED_WORKER` | `true` | Run the worker inside the API process |
+| `EMBEDDED_WORKER` | `true` | Run the worker inside the API process; `false` with a standalone worker |
+| `WORKER_WAKE_URL` / `WORKER_WAKE_SECRET` | empty | API: wake a standalone worker when a job is queued |
+| `WORKER_WAKE_PORT` / `WORKER_IDLE_POLL_SECONDS` | `0` / `1800` | Worker: listen for wake-up calls, and check the queue this often when idle |
 | `SANDBOX_BACKEND` | `local` | `local` or `docker` |
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for sandboxed commands |
 | `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse to run without them) or `basic` |
 | `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier when namespaces are unavailable |
-| `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `2048` / no cap | Memory per process and for the whole job |
-| `SANDBOX_DISK_MB` / `SANDBOX_MAX_PROCESSES` | `3072` / `512` | Disk quota and process limit per job |
+| `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `4096` / no cap | Memory per process (Next.js and webpack builds need about 4 GB of address space) and for the whole job |
+| `SANDBOX_DISK_MB` / `SANDBOX_MAX_PROCESSES` | `10240` / `2048` | Disk quota and process limit (threads count) for the sandbox user |
 | `SANDBOX_EGRESS_ALLOW` | built-in registries | Extra hosts installs may reach (comma-separated) |
 | `FREE_DAILY_RUNS` / `FREE_CONCURRENT_JOBS` | `10` / `1` | Per-user limits |
-| `MAX_REPO_MB` / `MAX_SOURCE_FILES` | `50` / `100` | Repository caps |
+| `MAX_REPO_MB` / `MAX_SOURCE_FILES` | `0` / `0` (no limit) | Optional repository caps; large repos are bounded by the sandbox's disk, memory and time limits |
 | `ANTHROPIC_API_KEY` | empty | Enables healing and README prose |
 | `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` | empty | Open pull requests as a GitHub App |
 | `GITHUB_TOKEN` | empty | Self-hosting alternative to the App |
@@ -625,7 +639,7 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
   environment variables, and listed in the PR so they can be rotated. Values in test files and
   fixtures are listed too but left in place, because the tests compare against them.
 - **Repositories:** only `https://github.com/owner/repo` URLs, shallow clones, symlinks
-  removed, size and file caps.
+  removed. Any size is accepted; the sandbox's disk, memory and time limits bound the work.
 - **Your code:** Repo2Prod pushes a branch and opens a pull request. It never pushes to your
   default branch. Workspaces are deleted after each run and artifacts after 30 days.
 - **The API:** tokens stored as hashes, webhook signatures verified, security headers on
@@ -669,6 +683,7 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
 
 | Version | Highlights |
 | --- | --- |
+| v0.5.0 | Full sandbox in production: a standalone worker for a free arm64 VM (Oracle Cloud) with namespaces and real CPU, woken by the API so Neon can sleep; downloads stored in Postgres; CI builds and self-tests the image on x86-64 and arm64; no repository size or file-count limit (a 357-file Python + Next.js repository runs Ready in 4 minutes); Next.js and other framework apps are built and started with their own scripts; fewer false secret findings |
 | v0.4.0 | Safe for strangers' code and stable languages: sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist proxy, hidden server secrets, per-job caches, memory, disk, process and output limits, and a selftest that CI runs in the production image; Render free-tier sizing; a 57-repository real-world benchmark, with Python, JavaScript / TypeScript, Go, Rust and Ruby promoted to stable; golden tests recorded twice to drop flaky values; failures the original code already had are reported instead of blamed on the refactor |
 | v0.3.0 | Every repo, any language: Rust, Ruby and PHP adapters (beta) with golden tests and generated services; build, test, boot and Dockerfile profiles for C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++; static sites on nginx; existing Dockerfiles kept and checked; starter Dockerfiles and CI for twelve more languages; production image with the new toolchains and a CI job that builds it |
 | v0.2.0 | Multi-language: shared service kit, JavaScript / TypeScript, Go and Java adapters (beta), mixed-repository support with one adapter per part, readiness reports with a starter Dockerfile, grouped gates and parts on the run page |
