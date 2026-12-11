@@ -1,6 +1,8 @@
 # One image for the whole app: the Vue build is served by FastAPI, and the job worker runs
 # inside the API process (EMBEDDED_WORKER=true), so it fits a single free Render service.
 
+ARG WITH_DOTNET=false
+
 # ---- 1. Build the frontend -------------------------------------------------------------
 FROM node:22-slim AS web
 WORKDIR /web
@@ -9,32 +11,51 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# ---- 2. Python runtime -----------------------------------------------------------------
+# ---- 2. Optional .NET SDK (adds ~700 MB): docker build --build-arg WITH_DOTNET=true . -----
+# Without it, C# repos still get a Dockerfile and CI, and open as a draft "verified in CI".
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-true
+FROM busybox:stable AS dotnet-false
+RUN mkdir -p /usr/share/dotnet
+FROM dotnet-${WITH_DOTNET} AS dotnet
+
+# ---- 3. Python runtime -----------------------------------------------------------------
 FROM python:3.13-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /usr/local/bin/
 
+# git for cloning; compilers, CMake, Ruby and PHP for the C/C++, Rust, Ruby and PHP adapters.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates \
+ && apt-get install -y --no-install-recommends git ca-certificates build-essential cmake \
+      ruby ruby-bundler php-cli php-mbstring php-xml php-curl php-zip unzip \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/sandbox --shell /usr/sbin/nologin sandbox
 
-# Toolchains for the JavaScript / TypeScript, Go and Java adapters. Each is copied from its
-# official image, so versions match the Dockerfiles that Repo2Prod generates for users.
+# Toolchains for the JavaScript / TypeScript, Go, Java, Kotlin, Rust and PHP adapters. Each is
+# copied from its official image, so versions match the Dockerfiles Repo2Prod generates.
 COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:22-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=golang:1.24 /usr/local/go /usr/local/go
 COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
 COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
+COPY --from=gradle:8-jdk21 /opt/gradle /opt/gradle
+COPY --from=rust:1-slim-trixie /usr/local/rustup /usr/local/rustup
+COPY --from=rust:1-slim-trixie /usr/local/cargo/bin /usr/local/cargo/bin
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
- && ln -s /usr/share/maven/bin/mvn /usr/local/bin/mvn
+ && ln -s /usr/share/maven/bin/mvn /usr/local/bin/mvn \
+ && ln -s /opt/gradle/bin/gradle /usr/local/bin/gradle \
+ && if [ -x /usr/share/dotnet/dotnet ]; then ln -s /usr/share/dotnet/dotnet /usr/local/bin/dotnet; fi
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never \
     JAVA_HOME=/opt/java/openjdk \
-    PATH=/opt/venv/bin:/usr/local/go/bin:/opt/java/openjdk/bin:$PATH \
+    RUSTUP_HOME=/usr/local/rustup \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
+    PATH=/opt/venv/bin:/usr/local/go/bin:/opt/java/openjdk/bin:/usr/local/cargo/bin:$PATH \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app

@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      # Toolchains for the JS/TS, Go and Java adapters' end-to-end tests.
+      # Toolchains for the adapters' end-to-end tests.
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -38,6 +38,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Rust, PHP, Composer, CMake and the .NET SDK ship with the runner image.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
       - run: uv sync --frozen --group dev --all-extras
       - run: uv run ruff check app tests migrations scripts
       - run: uv run ruff format --check app tests migrations scripts
@@ -86,6 +93,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
       - name: Install
         run: |
           (cd backend && uv sync --frozen)
@@ -120,3 +130,25 @@ jobs:
           name: playwright-screens
           path: frontend/test-results
           if-no-files-found: ignore
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the production image
+        run: docker build -t repo2prod .
+      - name: Start it and check health and the toolchains
+        run: |
+          docker run -d --name r2p -p 8000:8000 repo2prod
+          for i in $(seq 60); do
+            curl -sf http://127.0.0.1:8000/api/v1/health && break
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8000/api/v1/health
+          curl -sf http://127.0.0.1:8000/ | grep -q '<div id="app">'
+          docker exec r2p sh -c 'node --version && go version && java -version 2>&1 | head -1 \
+            && mvn -v | head -1 && gradle --version | grep Gradle && cargo --version \
+            && ruby --version && bundle --version && php --version | head -1 \
+            && composer --version && cmake --version | head -1 && cc --version | head -1'
+      - if: failure()
+        run: docker logs r2p || true
