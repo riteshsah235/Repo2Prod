@@ -177,3 +177,12 @@ def test_kotlin_spring_profile(tmp_path, monkeypatch):
     assert adapter.mode == "service" and adapter.frameworks == ["Spring Boot"]
     docker = read("Dockerfile")
     assert "bootJar -x test" in docker and "-Dserver.port=${PORT}" in docker
+
+
+def test_ctest_counts_parse_cmake_3_and_4_output():
+    from app.adapters.universal.languages import CppAdapter
+
+    count = CppAdapter().count_tests
+    assert count("100% tests passed, 0 tests failed out of 3") == (3, 0)
+    assert count("50% tests passed, 1 test failed out of 2") == (2, 1)
+    assert count("100% tests passed out of 1") == (1, 0)

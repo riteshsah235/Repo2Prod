@@ -950,8 +950,9 @@ class CppAdapter(ProfileAdapter):
         return ["ctest", "--test-dir", "build", "--output-on-failure"]
 
     def count_tests(self, output: str):
-        m = re.findall(r"(\d+)% tests passed, (\d+) tests? failed out of (\d+)", output)
-        return (int(m[-1][2]), int(m[-1][1])) if m else None
+        # CMake 4 drops the failure count when nothing failed.
+        m = re.findall(r"\d+% tests passed(?:, (\d+) tests? failed)? out of (\d+)", output)
+        return (int(m[-1][1]), int(m[-1][0] or 0)) if m else None
 
     def run_cmd(self, ctx):
         exe = self.facts.get("executable")

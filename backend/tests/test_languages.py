@@ -154,7 +154,10 @@ def test_missing_toolchain_opens_a_draft_with_ci(tmp_path, isolated_settings, mo
     import app.adapters.universal.base as base
 
     real = shutil.which
-    monkeypatch.setattr(base.shutil, "which", lambda t: None if t == "dotnet" else real(t))
+    # No dotnet and no Docker daemon: nothing on this worker can build the project.
+    monkeypatch.setattr(
+        base.shutil, "which", lambda t: None if t in ("dotnet", "docker") else real(t)
+    )
     job = _run(make_csharp_repo(tmp_path / "todo"), isolated_settings)
     assert job.outcome == JobOutcome.DRAFT and job.language == "C#"
     gates = {g["name"]: g for g in job.gates}
