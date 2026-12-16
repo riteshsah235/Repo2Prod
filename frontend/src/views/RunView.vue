@@ -7,6 +7,7 @@ import GateList from '../components/GateList.vue'
 import ScorecardTable from '../components/ScorecardTable.vue'
 import DiffViewer from '../components/DiffViewer.vue'
 import StatusPill from '../components/StatusPill.vue'
+import DiagnosisPanel from '../components/DiagnosisPanel.vue'
 import { api, apiUrl, download, getToken } from '../lib/api.js'
 import { streamEvents } from '../lib/sse.js'
 import { MODE_LABELS, TERMINAL, duration } from '../lib/format.js'
@@ -46,7 +47,8 @@ function latestGates() {
 async function load() {
   try {
     job.value = await api.getJob(props.id)
-    if (TERMINAL.includes(job.value.status) && !diff.value) {
+    const hasDiff = !['FAILED', 'CANCELLED'].includes(job.value.status)
+    if (TERMINAL.includes(job.value.status) && hasDiff && !diff.value) {
       api.getDiff(props.id).then((d) => { diff.value = d }).catch(() => {})
     }
   } catch (err) {
@@ -132,7 +134,8 @@ const headline = computed(() => {
           <span v-if="job.language"> · {{ job.language }}</span>
         </p>
         <p v-if="finished && modeLabel" class="mt-1 text-sm text-ink-2" data-testid="run-mode">{{ modeLabel }}</p>
-        <p v-if="job.error_summary && job.status === 'FAILED'" class="mt-4 rounded-xl border border-red/50 px-4 py-3 text-red" role="alert">{{ job.error_summary }}</p>
+        <DiagnosisPanel v-if="finished && job.diagnosis" :job="job" />
+        <p v-else-if="job.error_summary && job.status === 'FAILED'" class="mt-4 rounded-xl border border-red/50 px-4 py-3 text-red" role="alert">{{ job.error_summary }}</p>
         <p v-if="error" class="mt-4 text-red" role="alert">{{ error }}</p>
 
         <div class="mt-6 flex flex-wrap gap-2">

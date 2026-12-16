@@ -10,23 +10,28 @@ Postgres such as Neon suspend while nobody is using the site.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import logging
 import os
 import shutil
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 import uuid
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from sqlalchemy import delete, select
 
 from app.config import Settings, get_settings
 from app.db import init_db, session_scope
-from app.models import Job, utcnow
+from app.events import emit
+from app.models import ACTIVE_STATUSES, Job, JobStatus, utcnow
 from app.pipeline.runner import run_job
 from app.queue import DatabaseQueue
 
@@ -68,8 +73,76 @@ class Worker:
         if job_id is None:
             return False
         logger.info("running job %s", job_id)
-        run_job(job_id, self.worker_id, self.settings)
+        if self.settings.job_isolation == "thread":
+            run_job(job_id, self.worker_id, self.settings)
+        else:
+            self._run_in_child(job_id)
         return True
+
+    def _run_in_child(self, job_id: str) -> None:
+        """Run the job in its own process and make sure it always ends in a final state."""
+        settings = self.settings
+        backend_root = Path(__file__).resolve().parents[1]
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "app.pipeline.child", job_id, self.worker_id],
+            cwd=backend_root,
+            env={**os.environ, "PYTHONPATH": str(backend_root)},
+            start_new_session=True,
+        )
+        # The runner checks the budget between stages; this is the hard stop for a stage
+        # that never returns.
+        deadline = time.monotonic() + settings.job_timeout_seconds + 300
+        reason = None
+        while True:
+            try:
+                proc.wait(timeout=2)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if self._stop.is_set():
+                reason = "The server restarted while the job was running. Please run it again."
+            elif time.monotonic() > deadline:
+                minutes = settings.job_timeout_seconds // 60
+                reason = (
+                    f"The job ran longer than the {minutes}-minute limit and was stopped. "
+                    "Large monorepos can take long: try a branch or a smaller repository."
+                )
+            if reason:
+                _terminate(proc)
+                break
+        self._finalize_child(job_id, proc.returncode, reason)
+
+    def _finalize_child(self, job_id: str, returncode: int | None, reason: str | None) -> None:
+        with session_scope() as session:
+            job = session.get(Job, job_id)
+            if job is None or job.status not in ACTIVE_STATUSES:
+                return  # the job recorded its own result
+            if reason is None:
+                if returncode in (-signal.SIGKILL, 137):
+                    reason = (
+                        "The job ran out of memory and was stopped (the website itself is fine). "
+                        "Very large repositories need a worker with more memory: "
+                        "see docs/WORKER.md."
+                    )
+                else:
+                    reason = (
+                        f"The job process stopped unexpectedly (exit code {returncode}). "
+                        "Please run it again; if it keeps happening, "
+                        "open an issue with this job ID."
+                    )
+            stage = job.status.value
+            job.status = JobStatus.FAILED
+            job.error_summary = reason
+            job.finished_at = utcnow()
+        logger.warning("job %s ended without a result: %s", job_id, reason)
+        emit(
+            job_id,
+            "FAILED",
+            reason,
+            kind="done",
+            level="error",
+            data={"status": "FAILED", "outcome": None, "stage": stage},
+        )
 
     def wake(self) -> None:
         self._last_active = time.monotonic()
@@ -137,6 +210,18 @@ class Worker:
     def join(self, timeout: float | None = None) -> None:
         for thread in self._threads:
             thread.join(timeout)
+
+
+def _terminate(proc: subprocess.Popen) -> None:
+    """SIGTERM the job's process group, then SIGKILL whatever is left after 15 seconds."""
+    for sig, wait in ((signal.SIGTERM, 15), (signal.SIGKILL, 5)):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, sig)
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def main() -> None:

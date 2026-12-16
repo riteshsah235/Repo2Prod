@@ -1,0 +1,76 @@
+name: Benchmark
+
+# The real-repository benchmark on GitHub's runners, which have the open network a production
+# worker has (no proxy blocks, no registry rate limits from a shared IP). Run it by hand for any
+# language group; it also runs weekly for the beta languages.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Language groups or owner/repo, comma-separated (empty = all 57)"
+        default: "Java,PHP,Kotlin"
+  schedule:
+    - cron: "41 4 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+      - run: uv sync --frozen --all-extras
+      - name: Create the unprivileged sandbox user
+        run: |
+          sudo useradd --system --no-create-home sandbox
+          sudo chmod o+x /home/runner "$HOME" || true
+      - name: Run the benchmark in the production sandbox
+        env:
+          ONLY: ${{ github.event.inputs.only || 'Java,PHP,Kotlin' }}
+          # Composer downloads through GitHub's API; the job's token lifts the 60/hour limit.
+          COMPOSER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          args=(--jobs 2)
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          sudo --preserve-env env "PATH=$PATH" "HOME=/root" \
+            SANDBOX_RUN_AS_USER=sandbox ENVIRONMENT=production SANDBOX_SHARED_CACHE=true \
+            SANDBOX_ALLOW_WEAK_ISOLATION=true \
+            .venv/bin/python scripts/benchmark.py "${args[@]}"
+      - name: Summary
+        if: always()
+        run: cat benchmark/RESULTS.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-results
+          path: |
+            backend/benchmark/RESULTS.md
+            backend/benchmark/results/

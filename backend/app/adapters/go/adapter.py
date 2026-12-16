@@ -13,6 +13,7 @@ from app.adapters.common.functions import FunctionSpec, Param
 from app.adapters.common.service import ServiceAdapter
 from app.adapters.go import scripts
 from app.pipeline.context import GateResult, PipelineContext
+from app.pipeline.files import iter_files
 from app.sandbox.base import NetworkPolicy
 
 GO_TYPES = {
@@ -87,7 +88,10 @@ class GoAdapter(ServiceAdapter):
         if m := re.search(r"^go\s+(\d+)\.(\d+)", text, re.M):
             self.go_version = ".".join(map(str, max(MIN_GO, (int(m[1]), int(m[2])))))
         self.frameworks = [name for path, name in FRAMEWORKS.items() if path in text]
-        if any("vendor" not in p.parts for p in ctx.repo_dir.rglob("*_test.go")):
+        if any(
+            p.name.endswith("_test.go")
+            for _, p in iter_files(ctx.repo_dir, skip_dirs={"vendor"}, skip_hidden_dirs=True)
+        ):
             self.existing_test_cmd = ["go", "test", "./..."]
         for rel in self.sources:
             source = (ctx.repo_dir / rel).read_text(errors="replace")

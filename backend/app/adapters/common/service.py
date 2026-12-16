@@ -38,6 +38,8 @@ from app.adapters.python import generator as pygen
 from app.analyzers.secrets import redact, scan_repo
 from app.events import emit
 from app.pipeline.context import GateResult, PipelineContext, PipelineError
+from app.pipeline.diagnose import summarize_tool_error
+from app.pipeline.files import list_files
 from app.sandbox.base import CommandResult, NetworkPolicy
 
 SKIP_DIRS = {
@@ -97,12 +99,9 @@ class ServiceAdapter(LanguageAdapter):
     # ============================================================== language hooks
     def find_sources(self, root: Path) -> list[str]:
         out = []
-        for path in sorted(root.rglob("*")):
-            rel = path.relative_to(root)
-            if any(p.startswith(".") or p in SKIP_DIRS for p in rel.parts[:-1]):
-                continue
-            if path.is_file() and path.suffix in self.suffixes and not self.is_test(rel.as_posix()):
-                out.append(rel.as_posix())
+        for rel, path in list_files(root, skip_dirs=SKIP_DIRS, skip_hidden_dirs=True):
+            if path.suffix in self.suffixes and not self.is_test(rel):
+                out.append(rel)
         return out
 
     def is_test(self, rel: str) -> bool:
@@ -279,7 +278,11 @@ class ServiceAdapter(LanguageAdapter):
         ctx.scorecard.update(complexity_before=cc, coverage_before=None if has_tests else 0.0)
         self.installed = self.install(ctx, log)
         if not self.installed:
-            log(f"Dependencies could not be installed: {self.install_error}", level="error")
+            log(
+                "Dependencies could not be installed: "
+                f"{summarize_tool_error(self.install_error)}\n{self.install_error}",
+                level="error",
+            )
         ctx.analysis.update(
             sources=len(self.sources),
             mode=self.mode,

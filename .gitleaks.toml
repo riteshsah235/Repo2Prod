@@ -1,0 +1,7 @@
+# Secret scanning for this repository (CI: .github/workflows/security.yml).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials that the secret-detection tests feed to the scanner"
+paths = ['''backend/tests/''']

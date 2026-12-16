@@ -341,6 +341,10 @@ class LocalSandbox:
                 "PYTHONHASHSEED": "0",
             }
         )
+        budget = self.settings.sandbox_total_memory_mb
+        if budget:
+            # Let V8 collect garbage before the job's memory cap kills it.
+            env["NODE_OPTIONS"] = f"--max-old-space-size={max(96, budget * 3 // 5)}"
         if extra:
             env.update(extra)
         return env
@@ -397,7 +401,7 @@ class LocalSandbox:
             "limits": {
                 # RLIMIT_DATA caps memory that is actually writable. RLIMIT_AS would also count
                 # the large PROT_NONE reservations V8, the JVM and Go make up front.
-                "RLIMIT_DATA": s.sandbox_memory_mb * mb,
+                "RLIMIT_DATA": s.sandbox_data_limit_mb * mb,
                 "RLIMIT_FSIZE": s.sandbox_max_file_mb * mb,
                 "RLIMIT_CORE": 0,
                 "RLIMIT_NPROC": s.sandbox_max_processes,

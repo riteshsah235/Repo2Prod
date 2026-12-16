@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.adapters.base import LANGUAGE_BY_SUFFIX
+from app.pipeline.files import list_files
 
 RULES: list[tuple[str, re.Pattern[str]]] = [
     ("ANTHROPIC_API_KEY", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}")),
@@ -100,6 +101,10 @@ SKIP_DIRS = {
     ".svelte-kit",
     ".turbo",
     ".vercel",
+    # third-party code checked into the repo: not the author's secrets to move
+    "vendor",
+    "target",
+    "bower_components",
 }
 # Values that read as words or code names (AUTH_FAILED, password_reset, authFailed): enum
 # members and labels, not credentials. Real secrets mix in digits or random casing.
@@ -153,18 +158,12 @@ def _env_name_for(rule: str, assigned_name: str | None) -> str:
 
 
 def _iter_files(root: Path):
-    for path in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
-            continue
+    for _, path in list_files(root, skip_dirs=SKIP_DIRS):
         if (
-            path.is_file()
-            and (
-                path.suffix.lower() in TEXT_SUFFIXES
-                or path.name.startswith(".env")
-                or path.name in SECRET_FILE_NAMES
-            )
-            and path.stat().st_size <= 2_000_000
-        ):
+            path.suffix.lower() in TEXT_SUFFIXES
+            or path.name.startswith(".env")
+            or path.name in SECRET_FILE_NAMES
+        ) and path.stat().st_size <= 2_000_000:
             yield path
 
 

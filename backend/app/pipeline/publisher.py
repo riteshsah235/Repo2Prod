@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -14,6 +15,7 @@ from app.events import emit
 from app.integrations.github import GitHubClient, GitHubError
 from app.models import JobArtifact, JobOutcome
 from app.pipeline.context import PipelineContext
+from app.pipeline.files import iter_files
 from app.pipeline.workspace import run_git
 
 BOT_IDENTITY = ["-c", "user.name=Repo2Prod", "-c", "user.email=bot@repo2prod.dev"]
@@ -82,19 +84,25 @@ HOME_DIRS = {
 
 
 def _stage_changes(out: Path, original: Path, git_dir: Path) -> None:
-    for path in sorted(out.rglob("*"), key=lambda p: len(p.parts)):
-        if not path.is_dir() or ".git" in path.relative_to(out).parts[:1]:
-            continue
-        rel = path.relative_to(out)
-        tool_dir = path.name in BUILD_DIRS | HOME_DIRS or (
-            # .NET writes bin/ and obj/ next to each project file
-            path.name in {"bin", "obj"}
-            and any(path.parent.glob("*.csproj")) | any(path.parent.glob("*.fsproj"))
-        )
-        if path.name in SCRATCH_DIRS or (tool_dir and not (original / rel).exists()):
-            shutil.rmtree(path, ignore_errors=True)
-    for leftover in out.rglob(".coverage"):
-        leftover.unlink(missing_ok=True)
+    # Top-down, so a removed folder is never walked (an installed node_modules can hold
+    # hundreds of thousands of files).
+    for dirpath, dirnames, filenames in os.walk(out, followlinks=False):
+        parent = Path(dirpath)
+        if parent == out and ".git" in dirnames:
+            dirnames.remove(".git")
+        for name in list(dirnames):
+            path = parent / name
+            rel = path.relative_to(out)
+            tool_dir = name in BUILD_DIRS | HOME_DIRS or (
+                # .NET writes bin/ and obj/ next to each project file
+                name in {"bin", "obj"}
+                and any(parent.glob("*.csproj")) | any(parent.glob("*.fsproj"))
+            )
+            if name in SCRATCH_DIRS or (tool_dir and not (original / rel).exists()):
+                shutil.rmtree(path, ignore_errors=True)
+                dirnames.remove(name)
+        if ".coverage" in filenames:
+            (parent / ".coverage").unlink(missing_ok=True)
     run_git(["add", "-A"], cwd=out, git_dir=git_dir)
 
 
@@ -131,13 +139,17 @@ def build_artifacts(ctx: PipelineContext) -> dict[str, Any]:
     # Removed lines would echo old secrets; the viewable patch never contains them.
     save_artifact(ctx.job_id, ARTIFACTS["patch"], redact(diff, ctx.secrets).encode())
     buffer = io.BytesIO()
+    limit = ctx.settings.artifact_max_mb * 1024 * 1024
+    too_big = False
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(out.rglob("*")):
-            rel = path.relative_to(out)
-            if (rel.parts and rel.parts[0] == ".git") or not path.is_file():
+        for rel, path in iter_files(out):
+            if rel == ".git" or rel.startswith(".git/"):
                 continue
-            zf.write(path, rel.as_posix())
-    if buffer.tell() <= ctx.settings.artifact_max_mb * 1024 * 1024:
+            zf.write(path, rel)
+            if buffer.tell() > limit:  # stop early: never hold a huge zip in memory
+                too_big = True
+                break
+    if not too_big and buffer.tell() <= limit:
         save_artifact(ctx.job_id, ARTIFACTS["zip"], buffer.getvalue())
     else:
         ctx.notes.append(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -14,7 +15,7 @@ from app.adapters.base import LanguageAdapter, select_adapter
 from app.analyzers.secrets import redact, scan_repo
 from app.config import Settings
 from app.db import session_scope
-from app.events import emit
+from app.events import emit, seconds_since_last_event
 from app.integrations.github import GitHubClient
 from app.models import Job, JobOutcome, JobStatus, Scorecard, utcnow
 from app.pipeline import workspace as ws
@@ -29,6 +30,18 @@ from app.pipeline.publisher import build_artifacts, pr_body, publish
 from app.sandbox import get_sandbox, sandbox_status
 
 logger = logging.getLogger(__name__)
+QUIET_SECONDS = 40
+STAGE_VERBS = {
+    JobStatus.CLONING: "cloning and scanning the repository",
+    JobStatus.ANALYZING: "analyzing the code",
+    JobStatus.CHARACTERIZING: "installing dependencies and recording behaviour",
+    JobStatus.REFACTORING: "refactoring",
+    JobStatus.PACKAGING: "packaging",
+    JobStatus.TESTING: "building and running the checks",
+    JobStatus.HEALING: "fixing the failing checks",
+    JobStatus.DOCUMENTING: "writing the docs",
+    JobStatus.PUBLISHING: "preparing the pull request",
+}
 SCORECARD_FIELDS = {c.name for c in Scorecard.__table__.columns} - {"job_id"}
 
 
@@ -39,17 +52,37 @@ class JobRunner:
         self.settings = settings
         self._stop = threading.Event()
         self._cancelled = threading.Event()
+        self._current_stage: JobStatus | None = None
+        self._stage_started = time.monotonic()
 
     # ----------------------------------------------------------------- lifecycle helpers
     def _heartbeat_loop(self) -> None:
         while not self._stop.wait(5):
-            with session_scope() as session:
-                job = session.get(Job, self.job_id)
-                if job is None:
-                    return
-                job.heartbeat_at = utcnow()
-                if job.cancel_requested:
-                    self._cancelled.set()
+            try:
+                with session_scope() as session:
+                    job = session.get(Job, self.job_id)
+                    if job is None:
+                        return
+                    job.heartbeat_at = utcnow()
+                    if job.cancel_requested:
+                        self._cancelled.set()
+                self._still_working()
+            except Exception:  # a database blip must not kill the heartbeat
+                logger.exception("heartbeat for job %s failed", self.job_id)
+
+    def _still_working(self) -> None:
+        """Post a progress line when a long step has been quiet, so the run never looks stuck."""
+        stage = self._current_stage
+        if stage is None or seconds_since_last_event(self.job_id) < QUIET_SECONDS:
+            return
+        elapsed = int(time.monotonic() - self._stage_started)
+        took = f"{elapsed // 60}m {elapsed % 60:02d}s" if elapsed >= 60 else f"{elapsed}s"
+        emit(
+            self.job_id,
+            stage.value,
+            f"Still {STAGE_VERBS.get(stage, 'working')} ({took} in this step)",
+            data={"heartbeat": True, "elapsed_s": elapsed},
+        )
 
     def _stage(self, ctx: PipelineContext, status: JobStatus, message: str) -> None:
         if self._cancelled.is_set():
@@ -61,6 +94,8 @@ class JobRunner:
             if job.cancel_requested:
                 raise JobCancelled()
             job.status = status
+        self._current_stage = status
+        self._stage_started = time.monotonic()
         emit(self.job_id, status.value, message, kind="stage")
 
     def _finish(
@@ -168,7 +203,15 @@ class JobRunner:
                 token = github.token_for(ref.full_name)
             except Exception:
                 token = None
-        ws.clone(ref, ctx.repo_dir, branch=ctx.branch, token=token)
+        ws.clone(
+            ref,
+            ctx.repo_dir,
+            branch=ctx.branch,
+            token=token,
+            timeout=settings.clone_timeout_seconds,
+            stall_timeout=settings.clone_stall_seconds,
+            on_progress=lambda line: emit(ctx.job_id, "CLONING", line),
+        )
         removed = ws.remove_symlinks(ctx.repo_dir)
         if removed:
             emit(ctx.job_id, "CLONING", f"Ignored {removed} symlinks for safety", level="warning")
@@ -186,6 +229,7 @@ class JobRunner:
                 "CLONING",
                 f"{len(caps['data_files'])} data/model files are present and were left untouched",
             )
+        emit(ctx.job_id, "CLONING", "Scanning every file for leaked secrets")
         ctx.secrets = scan_repo(ctx.repo_dir)
         for s in ctx.secrets:
             emit(
@@ -194,6 +238,12 @@ class JobRunner:
                 f"Secret found: {s.rule} in {s.file}:{s.line} ({s.masked})",
                 level="warning",
             )
+        emit(
+            ctx.job_id,
+            "CLONING",
+            f"Secret scan done: {len({s.value for s in ctx.secrets})} found. "
+            "Preparing a private working copy",
+        )
         ws.make_working_copy(ctx.repo_dir, ctx.out_dir, ctx.git_dir)
 
         # 2. Analyze

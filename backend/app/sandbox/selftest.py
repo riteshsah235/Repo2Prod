@@ -137,7 +137,7 @@ def run_selftest(settings: Settings | None = None, network: bool = True) -> dict
     results: dict[str, tuple[str, str]] = {}
     try:
         base = [python, "probe.py", CANARY, str(canary_file.resolve()), str(os.getpid())]
-        res = sandbox.run([*base, "none", str(s.sandbox_memory_mb)], cwd=out_dir, timeout=120)
+        res = sandbox.run([*base, "none", str(s.sandbox_data_limit_mb)], cwd=out_dir, timeout=120)
         results.update(_parse(res.stdout, res.stderr))
         time.sleep(0.5)
         results["daemon_reaped"] = ("survived", "") if _daemon_alive() else ("reaped", "")

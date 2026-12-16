@@ -201,7 +201,7 @@ def ensure_egress(run_dir: Path, allowlist: list[str]) -> Path:
             sock_path.unlink()
         upstream = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
         _server = EgressServer(str(sock_path), allowlist, upstream)
-        os.chmod(sock_path, 0o666)  # noqa: S103 - the sandbox user connects here
+        os.chmod(sock_path, 0o666)  # noqa: S103  # nosec B103 - the sandbox user connects here
         threading.Thread(target=_server.serve_forever, name="r2p-egress", daemon=True).start()
         logger.info("sandbox egress proxy on %s (%d allowed hosts)", sock_path, len(allowlist))
         return run_dir

@@ -13,6 +13,7 @@ from radon.complexity import cc_visit
 from radon.metrics import mi_visit
 
 from app.adapters.python.pypi_map import to_distribution
+from app.pipeline.files import list_files
 
 EXCLUDED_DIRS = {
     ".git",
@@ -224,12 +225,8 @@ def analyze_unit(unit: SourceUnit) -> None:
 
 def discover(repo: Path) -> list[SourceUnit]:
     units: list[SourceUnit] = []
-    for path in sorted(repo.rglob("*")):
-        rel = path.relative_to(repo)
-        if not path.is_file() or any(
-            p in EXCLUDED_DIRS or p.startswith(".") for p in rel.parts[:-1]
-        ):
-            continue
+    for rel_posix, path in list_files(repo, skip_dirs=EXCLUDED_DIRS, skip_hidden_dirs=True):
+        rel = Path(rel_posix)
         name = path.name
         if name in EXCLUDED_FILES or name.startswith("test_") or name.endswith("_test.py"):
             continue

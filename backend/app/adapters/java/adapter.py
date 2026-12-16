@@ -10,11 +10,13 @@ import json
 import re
 import shutil
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+import defusedxml.ElementTree as ET
+
 from app.adapters.common.functions import FunctionSpec, Param
+from app.adapters.common.jdk import jdk_env_for_gradle
 from app.adapters.common.service import ServiceAdapter
 from app.adapters.java import runtime
 from app.pipeline.context import GateResult, PipelineContext
@@ -103,6 +105,11 @@ class JavaAdapter(ServiceAdapter):
     languages = frozenset({"Java"})
     manifests = ("pom.xml", "build.gradle", "build.gradle.kts")
     toolchain = ("java", "javac")
+
+    def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
+        # An old Gradle wrapper cannot start on the newest JDK; use one it supports.
+        return {**super().tool_env(ctx), **jdk_env_for_gradle(ctx.repo_dir)}
+
     toolchain_label = "Java (JDK)"
     suffixes = (".java",)
     skip_markers = (r"@Disabled\b", r"Assumptions\.assume", r"@Ignore\b")
@@ -693,7 +700,7 @@ jobs:
         tests = failures = golden_failed = 0
         for report in sorted(reports.glob("TEST-*.xml")):
             try:
-                root = ET.parse(report).getroot()  # noqa: S314 - our own test runner output
+                root = ET.parse(report).getroot()
             except ET.ParseError:
                 continue
             for case in root.iter("testcase"):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -13,6 +14,14 @@ from app.db import session_scope
 from app.models import Job, JobEvent
 
 MAX_MESSAGE_CHARS = 4000
+# When each job last wrote an event in this process (monotonic seconds). The runner uses it
+# to post a "still working" line when a long step has been quiet, so a run never looks frozen.
+_last_emit: dict[str, float] = {}
+
+
+def seconds_since_last_event(job_id: str) -> float:
+    last = _last_emit.get(job_id)
+    return float("inf") if last is None else time.monotonic() - last
 
 
 def emit(
@@ -27,6 +36,7 @@ def emit(
     """Append one event and return its sequence number."""
     if len(message) > MAX_MESSAGE_CHARS:
         message = message[: MAX_MESSAGE_CHARS - 20] + "\n… (truncated)"
+    _last_emit[job_id] = time.monotonic()
     with session_scope() as session:
         last = session.scalar(select(func.max(JobEvent.seq)).where(JobEvent.job_id == job_id))
         seq = (last or 0) + 1

@@ -7,6 +7,8 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from app.pipeline.files import iter_files
+
 if TYPE_CHECKING:
     from app.pipeline.context import GateResult, PipelineContext
 
@@ -108,13 +110,10 @@ IGNORED_DIRS = {
 
 def language_census(repo: Path) -> Counter[str]:
     counts: Counter[str] = Counter()
-    for path in repo.rglob("*"):
-        rel = path.relative_to(repo)
-        if any(p.startswith(".") or p in IGNORED_DIRS for p in rel.parts):
+    for rel, path in iter_files(repo, skip_dirs=IGNORED_DIRS, skip_hidden_dirs=True):
+        if rel.endswith(".d.ts") or path.name.startswith("."):
             continue
-        if rel.name.endswith(".d.ts"):
-            continue
-        if path.is_file() and (lang := LANGUAGE_BY_SUFFIX.get(path.suffix.lower())):
+        if lang := LANGUAGE_BY_SUFFIX.get(path.suffix.lower()):
             counts[lang] += 1
     return counts
 

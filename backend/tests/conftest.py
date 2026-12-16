@@ -15,6 +15,7 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("ALLOW_LOCAL_REPOS", "true")
     monkeypatch.setenv("EMBEDDED_WORKER", "false")
     monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("JOB_ISOLATION", "thread")
     for key in ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GITHUB_APP_ID", "GITHUB_WEBHOOK_SECRET"):
         monkeypatch.delenv(key, raising=False)
     config.get_settings.cache_clear()

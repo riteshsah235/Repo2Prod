@@ -9,21 +9,21 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from app.adapters.common.jdk import jdk_env_for_gradle
 from app.adapters.universal.base import ProfileAdapter, first_match, read, slug
 from app.pipeline.context import PipelineContext
+from app.pipeline.files import list_files
 
 SKIP = {"bin", "obj", "build", "target", ".build", "_build", "deps", "node_modules", "vendor"}
 NON_ROOT = "RUN useradd --system --uid 10001 --no-create-home app\nUSER app\n"
 
 
 def _files(root: Path, pattern: str) -> list[Path]:
-    return sorted(
-        p
-        for p in root.rglob(pattern)
-        if p.is_file()
-        and not set(p.relative_to(root).parts[:-1]) & SKIP
-        and not any(part.startswith(".") for part in p.relative_to(root).parts[:-1])
-    )
+    return [
+        path
+        for _, path in list_files(root, skip_dirs=SKIP, skip_hidden_dirs=True)
+        if path.match(pattern)
+    ]
 
 
 # =================================================================================== C# / .NET
@@ -240,6 +240,13 @@ class KotlinAdapter(ProfileAdapter):
         }
         if not wrapper:
             self.toolchain = ("java", "gradle" if tool == "gradle" else "mvn")
+
+    def tool_env(self, ctx):
+        env = super().tool_env(ctx)
+        if self.facts.get("build_tool") == "gradle":
+            # An old Gradle wrapper cannot start on the newest JDK; use one it supports.
+            env.update(jdk_env_for_gradle(ctx.repo_dir))
+        return env
 
     def run(self, ctx, command, *, timeout=300, network=None, env=None, cwd=None):
         """Offline first; Gradle resolves some test runtime artifacts only when tests start,

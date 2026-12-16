@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+ADDRESS_SPACE_FLOOR_MB = 2048
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -70,6 +72,15 @@ class Settings(BaseSettings):
     max_repo_mb: int = 0
     max_source_files: int = 0
     job_timeout_seconds: int = 3600
+    # Run every job in its own child process ("process", the default) or in a worker thread
+    # ("thread", tests only). A child process keeps the website responsive while a big
+    # repository is cloned or analysed, and a job that runs out of memory takes only itself
+    # down. job_nice lowers its CPU priority below the API's.
+    job_isolation: str = "process"
+    job_nice: int = 10
+    # Clone limits: the whole clone, and the longest silence from git before it is stopped.
+    clone_timeout_seconds: int = 900
+    clone_stall_seconds: int = 180
     step_timeout_seconds: int = 900
     max_heal_attempts: int = 3
     free_daily_runs: int = 10
@@ -93,6 +104,10 @@ class Settings(BaseSettings):
     github_webhook_secret: SecretStr | None = None
     github_token: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
+    # Composer downloads packages through GitHub's API, which allows 60 requests an hour
+    # without a token. This token is visible to repository code during installs, so use a
+    # fine-grained token with NO permissions (public read only): it only raises the limit.
+    composer_github_token: SecretStr | None = None
 
     @field_validator("cors_origins", "sandbox_egress_allow", mode="before")
     @classmethod
@@ -106,6 +121,7 @@ class Settings(BaseSettings):
         "github_token",
         "github_webhook_secret",
         "github_app_private_key",
+        "composer_github_token",
         "sandbox_shared_cache",
         "worker_wake_secret",
         "worker_wake_url",
@@ -114,6 +130,21 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_secret_is_none(cls, value: object) -> object:
         return None if value in ("", None) else value
+
+    @field_validator("worker_wake_url")
+    @classmethod
+    def _wake_url_is_http(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("http://", "https://")):
+            raise ValueError("WORKER_WAKE_URL must be an http:// or https:// URL")
+        return value
+
+    @property
+    def sandbox_data_limit_mb(self) -> int:
+        """Per-process RLIMIT_DATA. Never below ADDRESS_SPACE_FLOOR_MB: Node 24 reserves about
+        560 MB for V8's code range before it runs a line ("Failed to reserve virtual memory
+        for CodeRange"), and the JVM and Go reserve big ranges too. Real memory use is capped
+        by SANDBOX_TOTAL_MEMORY_MB, which measures resident memory."""
+        return max(self.sandbox_memory_mb, ADDRESS_SPACE_FLOOR_MB)
 
     @property
     def is_sqlite(self) -> bool:

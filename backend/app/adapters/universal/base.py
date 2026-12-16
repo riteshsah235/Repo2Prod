@@ -25,6 +25,7 @@ from typing import Any
 from app.adapters.base import language_census
 from app.adapters.common.service import ServiceAdapter
 from app.pipeline.context import GateResult, PipelineContext, PipelineError
+from app.pipeline.diagnose import summarize_tool_error
 from app.sandbox.base import CommandResult, NetworkPolicy
 
 CI_HEADER = """name: CI
@@ -187,7 +188,11 @@ class ProfileAdapter(ServiceAdapter):
         else:
             self.installed = self.install(ctx, log)
             if not self.installed:
-                log(f"Dependencies could not be installed: {self.install_error}", level="error")
+                log(
+                    "Dependencies could not be installed: "
+                    f"{summarize_tool_error(self.install_error)}\n{self.install_error}",
+                    level="error",
+                )
         ctx.analysis.update(
             sources=len(self.sources),
             mode=self.mode,

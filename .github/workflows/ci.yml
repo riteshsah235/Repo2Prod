@@ -151,7 +151,7 @@ jobs:
           done
           curl -sf http://127.0.0.1:8000/api/v1/health
           curl -sf http://127.0.0.1:8000/ | grep -q '<div id="app">'
-          docker exec r2p sh -c 'node --version && go version && java -version 2>&1 | head -1 \
+          docker exec r2p sh -c 'node --version && go version && java -version 2>&1 | head -1 && /opt/java/jdk-17/bin/java -version 2>&1 | head -1 \
             && mvn -v | head -1 && gradle --version | grep Gradle && cargo --version \
             && ruby --version && bundle --version && php --version | head -1 \
             && composer --version && cmake --version | head -1 && cc --version | head -1'

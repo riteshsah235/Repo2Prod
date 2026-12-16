@@ -204,6 +204,7 @@ class MixedRepoAdapter(LanguageAdapter):
         gates: list[GateResult] = []
         for part, adapter in self.adapters.items():
             child = self._child(ctx, part)
+            emit(ctx.job_id, "TESTING", f"Running the checks for {part}/")
             child.gates = adapter.verify(child)
             for g in child.gates:
                 gates.append(

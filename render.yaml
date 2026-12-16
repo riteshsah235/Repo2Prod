@@ -27,8 +27,10 @@ services:
       # Sized for 0.1 CPU / 512 MB (see docs/SANDBOX.md). The server keeps ~200 MB.
       - key: WORKER_CONCURRENCY
         value: "1"
+      # Address space per process: Node 24 alone reserves ~560 MB before it starts. Real
+      # memory is capped by SANDBOX_TOTAL_MEMORY_MB (resident memory of the whole job).
       - key: SANDBOX_MEMORY_MB
-        value: "300"
+        value: "2048"
       - key: SANDBOX_TOTAL_MEMORY_MB
         value: "300"
       - key: SANDBOX_MAX_PROCESSES
@@ -40,6 +42,8 @@ services:
       - key: STEP_TIMEOUT_SECONDS
         value: "600"
       - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: COMPOSER_GITHUB_TOKEN
         sync: false
       - key: GITHUB_APP_ID
         sync: false

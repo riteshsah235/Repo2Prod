@@ -122,6 +122,10 @@ class PhpAdapter(ProfileAdapter):
         cache = ctx.cache_dir / "composer"
         cache.mkdir(parents=True, exist_ok=True)
         env.update(COMPOSER_HOME=str(cache), COMPOSER_NO_INTERACTION="1")
+        if token := ctx.settings.composer_github_token:
+            # Lifts GitHub's 60 requests/hour limit for package downloads (see config.py).
+            auth = {"github-oauth": {"github.com": token.get_secret_value()}}
+            env["COMPOSER_AUTH"] = json.dumps(auth)
         return env
 
     def install_cmd(self, ctx):

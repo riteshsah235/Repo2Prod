@@ -21,6 +21,7 @@ from app.adapters.base import language_census
 from app.adapters.universal.base import CI_HEADER, ProfileAdapter
 from app.adapters.universal.languages import STATIC_RUNTIME
 from app.pipeline.context import GateResult, PipelineContext
+from app.pipeline.files import list_files
 
 # language -> (base image, build step, start command, test command, CI setup steps)
 STARTERS: dict[str, dict[str, str]] = {
@@ -188,12 +189,11 @@ class GenericAdapter(ProfileAdapter):
                 ".sh",
             )
         out = []
-        for path in sorted(root.rglob("*")):
-            rel = path.relative_to(root)
-            if any(p.startswith(".") or p in {"node_modules", "vendor"} for p in rel.parts):
-                continue
-            if path.is_file() and path.suffix.lower() in exts:
-                out.append(rel.as_posix())
+        for rel, path in list_files(
+            root, skip_dirs={"node_modules", "vendor"}, skip_hidden_dirs=True
+        ):
+            if not path.name.startswith(".") and path.suffix.lower() in exts:
+                out.append(rel)
         return out
 
     # ------------------------------------------------------------------ analyze

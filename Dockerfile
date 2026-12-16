@@ -35,6 +35,8 @@ COPY --from=node:24-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=node:24-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=golang:1.27 /usr/local/go /usr/local/go
 COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
+# Older Gradle wrappers (before 8.5) cannot run on JDK 21; jobs pick this one for them.
+COPY --from=eclipse-temurin:17-jdk /opt/java/openjdk /opt/java/jdk-17
 COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
 COPY --from=gradle:8-jdk21 /opt/gradle /opt/gradle
 COPY --from=rust:1-slim-trixie /usr/local/rustup /usr/local/rustup

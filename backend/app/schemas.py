@@ -79,6 +79,7 @@ class JobOut(JobSummary):
     report: dict[str, Any] | None
     scorecard: ScorecardOut | None
     rerun_of: str | None
+    diagnosis: dict[str, Any] | None = None
 
 
 class DiffOut(BaseModel):

@@ -130,6 +130,15 @@ class Job(Base):
         back_populates="job", cascade="all, delete-orphan", order_by="JobEvent.seq"
     )
 
+    @property
+    def diagnosis(self) -> dict | None:
+        """What went wrong and how to fix it (see app/pipeline/diagnose.py)."""
+        from app.pipeline.diagnose import diagnose
+
+        if self.status not in TERMINAL_STATUSES:
+            return None
+        return diagnose(self.status.value, self.error_summary, self.gates)
+
 
 class JobEvent(Base):
     __tablename__ = "job_events"

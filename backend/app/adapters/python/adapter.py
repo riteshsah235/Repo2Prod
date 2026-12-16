@@ -10,10 +10,11 @@ import re
 import shutil
 import subprocess
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from app.adapters.base import LanguageAdapter, language_census
+import defusedxml.ElementTree as ET
+
+from app.adapters.base import IGNORED_DIRS, LanguageAdapter, language_census
 from app.adapters.python import generator as gen
 from app.adapters.python.analyzer import (
     SourceUnit,
@@ -34,6 +35,7 @@ from app.adapters.python.extract import Extraction, extract, rewrite_source
 from app.analyzers.secrets import redact, scan_repo
 from app.events import emit
 from app.pipeline.context import GateResult, PipelineContext, PipelineError
+from app.pipeline.files import iter_files
 from app.sandbox.base import NetworkPolicy
 
 MAX_ENDPOINTS = 25
@@ -188,7 +190,7 @@ class PythonAdapter(LanguageAdapter):
         cc, mi = aggregate_complexity([u.source for u in parsed])
         has_tests = any(
             p.name.startswith("test_") and p.suffix == ".py"
-            for p in ctx.repo_dir.rglob("test_*.py")
+            for _, p in iter_files(ctx.repo_dir, skip_dirs=IGNORED_DIRS, skip_hidden_dirs=True)
         )
         ctx.scorecard.update(
             lint_errors_before=lint_before,
@@ -340,7 +342,8 @@ class PythonAdapter(LanguageAdapter):
         rewritten = {s.value for s in ctx.secrets if s.value}
         rewritten |= {p.value for u in self.units for p in u.hardcoded_paths}
         own_tests = any(
-            "tests" in p.parts or p.name.startswith("test_") for p in ctx.repo_dir.rglob("*.py")
+            p.suffix == ".py" and ("tests" in rel.split("/") or p.name.startswith("test_"))
+            for rel, p in iter_files(ctx.repo_dir, skip_dirs=IGNORED_DIRS, skip_hidden_dirs=True)
         )
         getters: list[str] = []
         for record in recorded:
@@ -733,7 +736,7 @@ class PythonAdapter(LanguageAdapter):
         )
         tests = failures = golden_total = golden_failed = 0
         try:
-            root = ET.parse(ctx.out_dir / junit).getroot()  # noqa: S314
+            root = ET.parse(ctx.out_dir / junit).getroot()
             for case in root.iter("testcase"):
                 tests += 1
                 failed = any(child.tag in {"failure", "error"} for child in case)

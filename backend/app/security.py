@@ -72,6 +72,11 @@ class SlidingWindowLimiter:
             if len(hits) >= self.limit:
                 return False
             hits.append(now)
+            if len(self._hits) > 10_000:  # forget idle keys so the table cannot grow forever
+                for idle in [
+                    k for k, v in self._hits.items() if not v or now - v[-1] > self.window
+                ]:
+                    del self._hits[idle]
             return True
 
     def reset(self) -> None:
