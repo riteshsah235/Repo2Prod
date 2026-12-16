@@ -19,7 +19,7 @@ RUN mkdir -p /usr/share/dotnet
 FROM dotnet-${WITH_DOTNET} AS dotnet
 
 # ---- 3. Python runtime -----------------------------------------------------------------
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /usr/local/bin/
 
 # git for cloning; compilers, CMake, Ruby and PHP for the C/C++, Rust, Ruby and PHP adapters.
