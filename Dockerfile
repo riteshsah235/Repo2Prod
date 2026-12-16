@@ -13,7 +13,7 @@ RUN npm run build
 
 # ---- 2. Optional .NET SDK (adds ~700 MB): docker build --build-arg WITH_DOTNET=true . -----
 # Without it, C# repos still get a Dockerfile and CI, and open as a draft "verified in CI".
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-true
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS dotnet-true
 FROM busybox:stable AS dotnet-false
 RUN mkdir -p /usr/share/dotnet
 FROM dotnet-${WITH_DOTNET} AS dotnet
