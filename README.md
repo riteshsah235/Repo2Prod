@@ -672,8 +672,8 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
   `defusedxml`, so a crafted report cannot expand entities or read files.
 - **Supply chain:** the [Security workflow](.github/workflows/security.yml) runs gitleaks over
   the full git history, bandit on the backend, pip-audit on the locked Python dependencies and
-  npm audit on the frontend, on every push and weekly; Dependabot keeps Python, npm, Actions
-  and the base image current. All four were clean for v0.6.0.
+  npm audit on the frontend, on every push and weekly, so a newly published advisory fails
+  the check. All four were clean for v0.6.0.
 
 ## Troubleshooting
 
@@ -734,7 +734,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
-| v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) and Dependabot |
+| v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) that also runs weekly |
 | v0.5.0 | Full sandbox in production: a standalone worker for a free arm64 VM (Oracle Cloud) with namespaces and real CPU, woken by the API so Neon can sleep; downloads stored in Postgres; CI builds and self-tests the image on x86-64 and arm64; no repository size or file-count limit (a 357-file Python + Next.js repository runs Ready in 4 minutes); Next.js and other framework apps are built and started with their own scripts; fewer false secret findings |
 | v0.4.0 | Safe for strangers' code and stable languages: sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist proxy, hidden server secrets, per-job caches, memory, disk, process and output limits, and a selftest that CI runs in the production image; Render free-tier sizing; a 57-repository real-world benchmark, with Python, JavaScript / TypeScript, Go, Rust and Ruby promoted to stable; golden tests recorded twice to drop flaky values; failures the original code already had are reported instead of blamed on the refactor |
 | v0.3.0 | Every repo, any language: Rust, Ruby and PHP adapters (beta) with golden tests and generated services; build, test, boot and Dockerfile profiles for C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++; static sites on nginx; existing Dockerfiles kept and checked; starter Dockerfiles and CI for twelve more languages; production image with the new toolchains and a CI job that builds it |
