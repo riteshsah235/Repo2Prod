@@ -271,3 +271,16 @@ def test_old_gradle_wrappers_get_a_jdk_they_can_run_on(tmp_path):
     assert jdk_env_for_gradle(tmp_path, {21: tmp_path / "jdk21"}) == {}  # nothing older
     (props / "gradle-wrapper.properties").write_text("distributionUrl=gradle-8.14.3-bin.zip\n")
     assert jdk_env_for_gradle(tmp_path, jdks) == {}  # the newest JDK is supported
+
+
+def test_a_crashed_job_process_reports_the_exception(tmp_path, isolated_settings):
+    repo = tmp_path / "c"
+    repo.mkdir()
+    job_id = _queued_job(repo)
+    worker = Worker(isolated_settings)
+    assert worker.queue.claim(worker.worker_id) == job_id
+    tail = ["Traceback (most recent call last):", '  File "x.py"', "KeyError: 'gates'"]
+    worker._finalize_child(job_id, 1, None, tail)
+    with session_scope() as s:
+        job = s.get(Job, job_id)
+        assert "exit code 1: KeyError: 'gates'" in job.error_summary

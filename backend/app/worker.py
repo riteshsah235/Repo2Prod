@@ -14,6 +14,7 @@ import contextlib
 import hmac
 import logging
 import os
+import re
 import shutil
 import signal
 import socket
@@ -22,6 +23,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +39,8 @@ from app.queue import DatabaseQueue
 
 logger = logging.getLogger("repo2prod.worker")
 STALE_AFTER_SECONDS = 120
+# The last line of a Python traceback: "KeyError: 'x'", "sqlite3.OperationalError: ..."
+CRASH_LINE = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt)\b(?::|$)")
 BUSY_WINDOW_SECONDS = 120  # keep polling quickly this long after the last job or wake-up
 
 
@@ -87,8 +91,21 @@ class Worker:
             [sys.executable, "-m", "app.pipeline.child", job_id, self.worker_id],
             cwd=backend_root,
             env={**os.environ, "PYTHONPATH": str(backend_root)},
+            stderr=subprocess.PIPE,
             start_new_session=True,
         )
+        # The child's log lines go to this server's log; the tail explains a crash.
+        tail: deque[str] = deque(maxlen=60)
+
+        def relay() -> None:
+            assert proc.stderr is not None
+            for raw in proc.stderr:
+                line = raw.decode(errors="replace").rstrip()
+                tail.append(line)
+                logger.info("[job %s] %s", job_id[:8], line)
+
+        reader = threading.Thread(target=relay, name=f"r2p-job-log-{job_id[:8]}", daemon=True)
+        reader.start()
         # The runner checks the budget between stages; this is the hard stop for a stage
         # that never returns.
         deadline = time.monotonic() + settings.job_timeout_seconds + 300
@@ -110,9 +127,16 @@ class Worker:
             if reason:
                 _terminate(proc)
                 break
-        self._finalize_child(job_id, proc.returncode, reason)
+        reader.join(timeout=5)
+        self._finalize_child(job_id, proc.returncode, reason, list(tail))
 
-    def _finalize_child(self, job_id: str, returncode: int | None, reason: str | None) -> None:
+    def _finalize_child(
+        self,
+        job_id: str,
+        returncode: int | None,
+        reason: str | None,
+        tail: list[str] | None = None,
+    ) -> None:
         with session_scope() as session:
             job = session.get(Job, job_id)
             if job is None or job.status not in ACTIVE_STATUSES:
@@ -125,8 +149,12 @@ class Worker:
                         "see docs/WORKER.md."
                     )
                 else:
+                    crash = next(
+                        (ln.strip() for ln in reversed(tail or []) if CRASH_LINE.match(ln)), ""
+                    )
+                    detail = f": {crash[:200]}" if crash else ""
                     reason = (
-                        f"The job process stopped unexpectedly (exit code {returncode}). "
+                        f"The job process stopped unexpectedly (exit code {returncode}{detail}). "
                         "Please run it again; if it keeps happening, "
                         "open an issue with this job ID."
                     )
