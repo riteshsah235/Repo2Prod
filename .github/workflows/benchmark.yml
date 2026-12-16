@@ -64,6 +64,24 @@ jobs:
             SANDBOX_RUN_AS_USER=sandbox ENVIRONMENT=production SANDBOX_SHARED_CACHE=true \
             SANDBOX_ALLOW_WEAK_ISOLATION=true \
             .venv/bin/python scripts/benchmark.py "${args[@]}"
+      - name: Why each non-ready repo was not ready
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          for path in sorted(pathlib.Path("benchmark/results").glob("*.json")):
+              r = json.loads(path.read_text())
+              if r.get("outcome") == "READY":
+                  continue
+              print(f"::group::{r['repo']}: {r.get('outcome') or r.get('status')}")
+              if r.get("error"):
+                  print("error:", r["error"])
+              for gate in r.get("failing", []):
+                  lines = [l for l in gate["output"].splitlines() if "Picked up JAVA_TOOL" not in l]
+                  print(f"--- {gate['gate']}: {gate['summary']}")
+                  print("\n".join(lines[-40:]))
+              print("::endgroup::")
+          PY
       - name: Summary
         if: always()
         run: cat benchmark/RESULTS.md >> "$GITHUB_STEP_SUMMARY" || true
