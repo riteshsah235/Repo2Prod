@@ -1,7 +1,7 @@
 {
   "name": "repo2prod-frontend",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -25,5 +25,9 @@
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.13",
+    "glob": "^15.0.5"
   }
 }

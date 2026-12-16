@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.5.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.6.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -58,9 +58,11 @@ Every run ends in one of three outcomes:
 | :---: | :---: |
 | <img src="docs/run-desktop.png" alt="A finished run with every gate passed" width="520"> | <img src="docs/run-phone.png" alt="The same run on a phone" width="190"> |
 | <img src="docs/home-desktop-dark.png" alt="Home page in dark mode" width="520"> | <img src="docs/home-phone.png" alt="Home page on a phone" width="190"> |
+| <img src="docs/failed-run-desktop.png" alt="A failed run explaining what went wrong and how to fix it" width="520"> | <img src="docs/failed-run-phone.png" alt="The same explanation on a phone" width="190"> |
 
 Captured from a local run on the bundled Rust demo (`stats-rust`, a library crate with a
-committed key). Light and dark themes follow the
+committed key); the last row is a run of a repository with no code, which explains what went
+wrong and what to do. Light and dark themes follow the
 system setting and can be switched from the top bar.
 
 ## Features
@@ -151,12 +153,22 @@ system setting and can be switched from the top bar.
   scorecard, file-by-file diff viewer, PR text, downloads and a status badge
 - Resumable live updates over Server-Sent Events: a dropped connection picks up exactly where
   it left off
+- Never silent: clone progress from git, and a "Still building and running the checks (2m 10s
+  in this step)" line whenever a long step has been quiet, so a run never looks frozen
+- Errors you can act on: a failed or Draft run opens with **What went wrong** (a plain title and
+  numbered steps to fix it) and **Fix these first** (the failing checks, most fundamental first,
+  each with its first error line and what to do), plus a **Copy error details** button for an
+  issue or a chat
 - No sign-up: a guest session is created on first use, and "My runs" lists your history
 - Responsive from a 320px phone to a 1920px desktop, with light and dark themes
 
 ### Engineering
 
 - One container runs the API, the UI and the job worker, which fits a single free web service
+- Every job runs in its own low-priority process: a huge multi-language repository can never
+  freeze the website, and a job that runs out of memory takes only itself down
+- File walks never enter `node_modules`, `vendor`, `target` and other dependency folders, and
+  a clone that stalls or runs too long is stopped with a clear message
 - Postgres is the database, the job queue and the event log. No Redis or Celery to run
 - Idempotent job creation, per-user daily and concurrent limits, rate-limited sign-ups
 - Pluggable language adapters behind one interface, sharing one service kit for golden
@@ -461,6 +473,7 @@ curl -s -X POST localhost:8000/api/v1/jobs \
 | `gates` | List of `{name, label, passed, skipped, summary, output}` |
 | `scorecard` | Before and after metrics (see below) |
 | `heal_attempts`, `pr_url`, `error_summary` | Repair count, pull request link, failure reason |
+| `diagnosis` | For finished runs that need attention: `{failure: {title, steps}, checks: [{gate, label, summary, error, fix}]}` |
 | `created_at`, `started_at`, `finished_at` | Timestamps |
 
 Scorecard fields: `coverage_before/after`, `complexity_before/after`,
@@ -489,8 +502,10 @@ A final `event: end` closes the stream. Reconnect with `Last-Event-ID` to resume
 | `401` | Missing or invalid token, or a bad webhook signature |
 | `404` | Run, diff or artifact not found |
 | `409` | Cancel on a finished run, or rerun on an active one |
+| `413` | Request body too large (1 MB, 26 MB for webhooks) |
 | `422` | Invalid repository URL or request body |
 | `429` | Daily or concurrent run limit, too many requests, or too many new sessions |
+| `500` | A bug. The body has a `request_id` (also in the `X-Request-ID` header) to quote in a report |
 
 </details>
 
@@ -542,8 +557,8 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (89 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection |
-| Frontend unit (9 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers |
+| Backend (102 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers |
+| Frontend unit (12 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, and the diagnosis panel |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
 
 `make e2e` expects the API on `:8000` (with `ALLOW_LOCAL_REPOS=true` and the demo repos) and
@@ -551,7 +566,10 @@ For a production-like stack with Postgres and a separate worker, run
 python scripts/benchmark.py --jobs 3` (see [Benchmark](#benchmark)). Set `CHROME_PATH` to use
 an installed Chrome. CI installs the toolchains, runs all three suites on every push and pull
 request, and builds the production image, checks that it starts and has every toolchain, and
-runs the sandbox selftest inside it.
+runs the sandbox selftest inside it. The [Security](.github/workflows/security.yml) workflow scans
+for secrets and vulnerable dependencies, and the [Benchmark](.github/workflows/benchmark.yml)
+workflow runs the real-repo benchmark on GitHub's runners (by hand, and weekly for the beta
+languages).
 
 ## Deployment
 
@@ -597,14 +615,18 @@ comments.
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for sandboxed commands |
 | `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse to run without them) or `basic` |
 | `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier when namespaces are unavailable |
-| `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `4096` / no cap | Memory per process (Next.js and webpack builds need about 4 GB of address space) and for the whole job |
+| `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `4096` / no cap | Address space per process (never below 2048: Node 24 reserves ~560 MB before it starts, Next.js builds need about 4 GB) and resident memory for the whole job, which is the real cap on small hosts |
 | `SANDBOX_DISK_MB` / `SANDBOX_MAX_PROCESSES` | `10240` / `2048` | Disk quota and process limit (threads count) for the sandbox user |
 | `SANDBOX_EGRESS_ALLOW` | built-in registries | Extra hosts installs may reach (comma-separated) |
 | `FREE_DAILY_RUNS` / `FREE_CONCURRENT_JOBS` | `10` / `1` | Per-user limits |
+| `JOB_ISOLATION` / `JOB_NICE` | `process` / `10` | Run each job in its own lower-priority process (`thread` is for tests only) |
+| `JOB_TIMEOUT_SECONDS` / `STEP_TIMEOUT_SECONDS` | `3600` / `900` | Hard limit for a whole job and for one command |
+| `CLONE_TIMEOUT_SECONDS` / `CLONE_STALL_SECONDS` | `900` / `180` | Stop a clone that runs this long, or that receives nothing for this long |
 | `MAX_REPO_MB` / `MAX_SOURCE_FILES` | `0` / `0` (no limit) | Optional repository caps; large repos are bounded by the sandbox's disk, memory and time limits |
 | `ANTHROPIC_API_KEY` | empty | Enables healing and README prose |
 | `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` | empty | Open pull requests as a GitHub App |
 | `GITHUB_TOKEN` | empty | Self-hosting alternative to the App |
+| `COMPOSER_GITHUB_TOKEN` | empty | Lifts GitHub's 60 requests/hour limit for PHP package downloads. Repository code can read it during installs, so use a fine-grained token with no permissions |
 
 Without GitHub credentials, runs still produce the diff, patch and zip.
 
@@ -642,8 +664,33 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
   removed. Any size is accepted; the sandbox's disk, memory and time limits bound the work.
 - **Your code:** Repo2Prod pushes a branch and opens a pull request. It never pushes to your
   default branch. Workspaces are deleted after each run and artifacts after 30 days.
-- **The API:** tokens stored as hashes, webhook signatures verified, security headers on
-  every response, rate limits on sign-ups and job creation.
+- **The API:** tokens stored as hashes, webhook signatures verified, rate limits on sign-ups
+  and job creation, request bodies capped, and on every response a strict
+  Content-Security-Policy (no inline scripts), HSTS in production, `X-Frame-Options`,
+  `Permissions-Policy` and `no-store` caching for API data.
+- **Parsing untrusted output:** test reports written by repository code are parsed with
+  `defusedxml`, so a crafted report cannot expand entities or read files.
+- **Supply chain:** the [Security workflow](.github/workflows/security.yml) runs gitleaks over
+  the full git history, bandit on the backend, pip-audit on the locked Python dependencies and
+  npm audit on the frontend, on every push and weekly; Dependabot keeps Python, npm, Actions
+  and the base image current. All four were clean for v0.6.0.
+
+## Troubleshooting
+
+A failed or Draft run explains itself at the top of the run page. The most common cases:
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| Repository not found or private | Typo, or a private repository without the GitHub App | Open the URL in a private window; install the App for private repositories |
+| Branch not found | The branch name does not exist | Leave the branch empty for the default branch |
+| The clone was too slow | GitHub was slow, or the history has many large files | Run again; try a branch with fewer large files |
+| Out of memory | A build or install needed more memory than the server has | Use the standalone worker ([docs/WORKER.md](docs/WORKER.md)) or raise `SANDBOX_TOTAL_MEMORY_MB` |
+| "Failed to reserve virtual memory for CodeRange" (before v0.6.0) | The per-process cap was below what Node 24 reserves at startup | Upgrade; v0.6.0 never sets it below 2048 MB |
+| Draft with failing checks | The code builds but a check fails | Follow **Fix these first**: the first error line and the fix for each check |
+| A `500` with a reference | A bug in Repo2Prod | Open an issue with the reference (the `X-Request-ID`) and the run ID |
+
+Self-hosting: `python -m app.sandbox.selftest` checks the sandbox, and the API logs every
+server error with its request ID.
 
 ## Known limitations
 
@@ -651,8 +698,9 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
   host. Namespaces, gVisor or a microVM close that gap for public traffic at scale.
 - A job on Render's free plan has about 300 MB of memory and a tenth of a CPU, so large
   dependency trees (big Gradle or Composer projects) can time out or hit the memory limit.
-- PHP packages download from GitHub's API without a token, which is rate limited; projects
-  with many Composer dependencies can fall back to slow source clones.
+- PHP packages download from GitHub's API, which allows 60 requests an hour without a token;
+  set `COMPOSER_GITHUB_TOKEN` (a no-permission token) for projects with many Composer
+  dependencies.
 - Library mode covers functions that take and return JSON-friendly values. Java and PHP are
   still in beta. Rust wraps library crates only
   (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
@@ -683,6 +731,7 @@ and the Render free-tier limits are in [docs/SANDBOX.md](docs/SANDBOX.md).
 
 | Version | Highlights |
 | --- | --- |
+| v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) and Dependabot |
 | v0.5.0 | Full sandbox in production: a standalone worker for a free arm64 VM (Oracle Cloud) with namespaces and real CPU, woken by the API so Neon can sleep; downloads stored in Postgres; CI builds and self-tests the image on x86-64 and arm64; no repository size or file-count limit (a 357-file Python + Next.js repository runs Ready in 4 minutes); Next.js and other framework apps are built and started with their own scripts; fewer false secret findings |
 | v0.4.0 | Safe for strangers' code and stable languages: sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist proxy, hidden server secrets, per-job caches, memory, disk, process and output limits, and a selftest that CI runs in the production image; Render free-tier sizing; a 57-repository real-world benchmark, with Python, JavaScript / TypeScript, Go, Rust and Ruby promoted to stable; golden tests recorded twice to drop flaky values; failures the original code already had are reported instead of blamed on the refactor |
 | v0.3.0 | Every repo, any language: Rust, Ruby and PHP adapters (beta) with golden tests and generated services; build, test, boot and Dockerfile profiles for C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++; static sites on nginx; existing Dockerfiles kept and checked; starter Dockerfiles and CI for twelve more languages; production image with the new toolchains and a CI job that builds it |

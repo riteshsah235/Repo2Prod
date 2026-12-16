@@ -1,6 +1,6 @@
 [project]
 name = "repo2prod"
-version = "0.5.0"
+version = "0.6.0"
 description = "Turn any messy prototype into a tested, production-ready service in one click."
 readme = "../README.md"
 requires-python = ">=3.12"
@@ -15,6 +15,7 @@ dependencies = [
     "radon>=6.0",
     "ruff>=0.8",
     "lizard>=1.26.1",
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]
