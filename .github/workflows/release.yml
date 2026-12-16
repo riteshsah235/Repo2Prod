@@ -1,19 +1,27 @@
 name: Release
 
-# Every version tag becomes a GitHub release, with its notes taken from the README's Releases
-# table. Push a tag (git tag v0.7.0 && git push origin v0.7.0), or run this by hand for an
-# existing tag to (re)create its release.
+# Every version gets a GitHub release, with its notes taken from the README's Releases table:
+# - a push to main that changes the version in backend/app/__init__.py releases that commit
+#   (the tag vX.Y.Z is created with the release);
+# - pushing a vX.Y.Z tag releases that tag;
+# - run it by hand with "v0.1.0=ad44ae4 v0.2.0" to (re)publish releases, optionally at a commit.
 on:
   push:
+    branches: [main]
+    paths: [backend/app/__init__.py]
     tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
-      tags:
-        description: "Existing tags, space-separated (e.g. v0.1.0 v0.2.0)"
+      releases:
+        description: "Tags, each optionally =commit, space-separated (e.g. v0.1.0=ad44ae4 v0.2.0)"
         required: true
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -25,26 +33,40 @@ jobs:
       - name: Create or update the releases
         env:
           GH_TOKEN: ${{ github.token }}
-          TAGS: ${{ github.event.inputs.tags || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT: ${{ github.event.inputs.releases }}
         run: |
-          latest=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)
-          for tag in $TAGS; do
-            git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "no tag $tag"; exit 1; }
-            # Notes: the tag's row in the README's Releases table (README on the default branch).
-            row=$(grep -E "^\| ${tag//./\\.} \| " README.md | head -n 1 | sed -E 's/^\| [^|]+ \| (.*) \|$/\1/')
-            date=$(git log -1 --format=%cs "$tag")
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            requests="$INPUT"
+          elif [ "$REF_TYPE" = tag ]; then
+            requests="$GITHUB_REF_NAME"
+          else
+            version=$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' backend/app/__init__.py)
+            if gh release view "v$version" >/dev/null 2>&1; then
+              echo "v$version is already released"; exit 0
+            fi
+            requests="v$version=$GITHUB_SHA"
+          fi
+          for request in $requests; do
+            tag=${request%%=*}
+            target=$([ "$request" != "$tag" ] && echo "${request#*=}" || echo "$tag")
+            sha=$(git rev-parse --verify "$target^{commit}")
+            row=$(grep -E "^\| ${tag//./\\.} \| " README.md | head -n 1 | sed -E 's/^\| [^|]+ \| (.*) \|$/\1/' || true)
             {
-              echo "Released $date."
+              echo "Released $(git log -1 --format=%cs "$sha")."
               echo
               echo "${row:-See the commits since the previous version.}"
               echo
-              echo "Full notes: [README, Releases](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#releases)"
+              echo "Full notes: [README, Releases](https://github.com/$GITHUB_REPOSITORY/blob/$sha/README.md#releases)"
             } > notes.md
-            title="$tag"
-            if [ "$tag" = "$latest" ]; then flag=--latest; else flag=--latest=false; fi
+            newest=$( (gh release list --limit 100 --json tagName --jq '.[].tagName'; echo "$tag") | sort -V | tail -n 1)
+            latest=$([ "$tag" = "$newest" ] && echo --latest || echo --latest=false)
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release edit "$tag" --title "$title" --notes-file notes.md $flag
+              gh release edit "$tag" --title "$tag" --notes-file notes.md "$latest"
             else
-              gh release create "$tag" --verify-tag --title "$title" --notes-file notes.md $flag
+              gh release create "$tag" --target "$sha" --title "$tag" --notes-file notes.md "$latest"
             fi
+            echo "released $tag at $sha"
           done

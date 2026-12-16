@@ -729,6 +729,9 @@ server error with its request ID.
 
 ## Releases
 
+Every version is published on the [Releases page](https://github.com/riteshsah235/Repo2Prod/releases)
+by the [Release workflow](.github/workflows/release.yml) when the version number changes on main.
+
 | Version | Highlights |
 | --- | --- |
 | v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) and Dependabot |
