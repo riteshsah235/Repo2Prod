@@ -87,6 +87,32 @@ jobs:
       - name: Summary
         if: always()
         run: cat benchmark/RESULTS.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Results as annotations (readable through the API without downloading logs)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          table = pathlib.Path("benchmark/RESULTS.md").read_text().split("## Every repo")[0]
+          rows = [l for l in table.splitlines() if l.startswith("| ") and not l.startswith("| Language")]
+          print("::notice title=Benchmark by language::" + " %0A".join(rows))
+          drafts = []
+          for path in sorted(pathlib.Path("benchmark/results").glob("*.json")):
+              r = json.loads(path.read_text())
+              if r.get("outcome") == "READY":
+                  continue
+              why = r.get("error") or "; ".join(
+                  f"{g['gate']}: {g['summary']}" for g in r.get("failing", [])
+              )
+              tail = ""
+              for g in r.get("failing", [])[:1]:
+                  lines = [l for l in g["output"].splitlines() if l.strip() and "Picked up" not in l]
+                  tail = " | ".join(lines[-6:])[:600]
+              msg = f"{r['repo']} {r.get('outcome') or r.get('status')}: {why} || {tail}"
+              drafts.append(re.sub(r"[\r\n%]", " ", msg))
+          # GitHub keeps at most 10 annotations of each kind per step: four repos in each.
+          for i in range(0, len(drafts), 4):
+              print(f"::warning title=Not ready ({i // 4 + 1})::" + "%0A".join(drafts[i : i + 4]))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
