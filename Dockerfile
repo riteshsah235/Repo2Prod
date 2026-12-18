@@ -22,12 +22,12 @@ FROM dotnet-${WITH_DOTNET} AS dotnet
 FROM python:3.13-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /usr/local/bin/
 
-# git for cloning; compilers, CMake, Ruby, PHP and Elixir (with Erlang/OTP) for the C/C++,
-# Rust, Ruby, PHP and Elixir adapters.
+# git for cloning; compilers, CMake, Ruby, PHP and Erlang/OTP for the C/C++, Rust, Ruby,
+# PHP and Elixir adapters.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates build-essential cmake \
       ruby ruby-bundler php-cli php-mbstring php-xml php-curl php-zip unzip \
-      elixir erlang-nox erlang-dev \
+      erlang-nox erlang-dev \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/sandbox --shell /usr/sbin/nologin sandbox
 
@@ -51,6 +51,8 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
 # Dart SDK for Dart packages and servers (Flutter apps still get a draft verified in CI).
 COPY --from=dart:stable /usr/lib/dart /usr/lib/dart
+# Elixir 1.20 (Debian's 1.18 refuses to build when the sandbox blocks loopback sockets).
+ADD https://github.com/elixir-lang/elixir/releases/download/v1.20.2/elixir-otp-27.zip /tmp/elixir.zip
 # sbt launcher for Scala; it downloads the sbt and Scala versions each build asks for.
 ADD https://github.com/sbt/sbt/releases/download/v1.11.7/sbt-1.11.7.tgz /tmp/sbt.tgz
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
@@ -59,6 +61,8 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s /opt/gradle/bin/gradle /usr/local/bin/gradle \
  && ln -s /usr/lib/dart/bin/dart /usr/local/bin/dart \
  && tar -xzf /tmp/sbt.tgz -C /opt && rm /tmp/sbt.tgz && ln -s /opt/sbt/bin/sbt /usr/local/bin/sbt \
+ && mkdir /opt/elixir && unzip -q /tmp/elixir.zip -d /opt/elixir && rm /tmp/elixir.zip \
+ && for t in elixir elixirc iex mix; do ln -s /opt/elixir/bin/$t /usr/local/bin/$t; done \
  && if [ -x /usr/share/dotnet/dotnet ]; then ln -s /usr/share/dotnet/dotnet /usr/local/bin/dotnet; fi
 
 ENV UV_COMPILE_BYTECODE=1 \

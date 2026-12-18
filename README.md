@@ -644,7 +644,7 @@ Notes:
 - Use Postgres in production. Render's free disk is wiped on every restart.
 - The image carries the toolchains for every built-in adapter except Swift and Flutter:
   Node, Go, four JDKs with Maven and Gradle, Rust, Ruby, PHP with Composer, C/C++, the .NET
-  SDK, Dart, Elixir with Erlang/OTP, and sbt for Scala. The .NET SDK adds about 700 MB; build
+  SDK, Dart, Elixir 1.20 with Erlang/OTP, and sbt for Scala. The .NET SDK adds about 700 MB; build
   without it with `docker build --build-arg WITH_DOTNET=false .`, and C# repos then open as a
   draft that CI verifies.
 
@@ -807,7 +807,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
-| v0.8.4 | Fewer false Drafts on the live site: on hosts whose sandbox blocks network sockets (Render's free plan), the boot check is now reported as "not checked" instead of failing every web service; Elixir 1.18 builds there too (Mix's loopback lock is turned off). CI now runs a C#, Dart, Elixir and Scala project through the production image with Render's sandbox settings |
+| v0.8.4 | Fewer false Drafts on the live site: on hosts whose sandbox blocks network sockets (Render's free plan), the boot check is now reported as "not checked" instead of failing every web service; Elixir moves to 1.20, which still builds when the sandbox blocks loopback sockets (Debian's 1.18 refused to). CI now runs a C#, Dart, Elixir and Scala project through the production image with Render's sandbox settings |
 | v0.8.3 | No more "toolchain not found" for C#, Dart, Elixir and Scala: the image now carries the .NET SDK, Dart, Elixir with Erlang/OTP and sbt, so those repos are built, tested and booted on the live site. Sandbox fixes found on the way: NuGet's first-run mutex, .NET's W^X file mapping hitting the file-size limit, sbt's home folder and Unix socket path, Dart's output folder and Elixir projects without dependencies. Older .NET targets (net6.0, net8.0) run on the newest runtime. CI builds and tests a repo of each of these languages inside the production image |
 | v0.8.2 | Fix: a step that ran out of time, memory or disk could crash the run with `PermissionError` on hosts that drop the kill capability (Render). Repo2Prod now stops the step as the sandbox user and reports the limit that was hit |
 | v0.8.1 | Browser JavaScript gets tested instead of skipped: a `script.js` that touches `document` or `window` used to fail to load in Node and was skipped; now it loads with a stand-in page (as a module, or as a classic `<script>` whose top-level functions are collected), so its plain logic gets golden tests and API routes. More parameter names (total, price, percent, people, ...) get sample inputs |
