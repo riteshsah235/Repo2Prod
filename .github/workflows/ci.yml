@@ -160,7 +160,14 @@ jobs:
           docker exec r2p sh -c 'node --version && go version && java -version 2>&1 | head -1 && /opt/java/jdk-17/bin/java -version 2>&1 | head -1 && /opt/java/jdk-11/bin/java -version 2>&1 | head -1 && /opt/java/jdk-8/bin/java -version 2>&1 | head -1 \
             && mvn -v | head -1 && gradle --version | grep Gradle && cargo --version \
             && ruby --version && bundle --version && php --version | head -1 \
-            && composer --version && cmake --version | head -1 && cc --version | head -1'
+            && composer --version && cmake --version | head -1 && cc --version | head -1 \
+            && dotnet --version && dart --version && elixir --version | tail -n 1 && mix --version | tail -n 1 \
+            && sbt --script-version'
+      - name: C#, Dart, Elixir and Scala repos build and test inside the image
+        run: |
+          docker exec r2p sh -c 'uv pip install --python /opt/venv/bin/python -q pytest \
+            && cd /app && python -m pytest -q -p no:cacheprovider tests/test_languages.py \
+              -k "csharp or dart or elixir or scala"'
       - name: Sandbox self-test under Docker's default security profile (basic tier)
         run: docker exec r2p python -m app.sandbox.selftest --no-network
       - name: Sandbox self-test with the standalone worker's settings (namespace tier, required)

@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.8.2-d7361f)
+![Version](https://img.shields.io/badge/version-0.8.3-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -604,7 +604,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (125 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Backend (130 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
 | Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
@@ -642,9 +642,11 @@ Notes:
 - Render's free plan sleeps after 15 minutes without traffic, so the first visit after a
   pause takes about a minute.
 - Use Postgres in production. Render's free disk is wiped on every restart.
-- The image carries the toolchains for every built-in adapter. The .NET SDK adds about
-  700 MB, so it is opt-in: `docker build --build-arg WITH_DOTNET=true .`. Without it, C# repos
-  still get a Dockerfile and CI and open as a draft that CI verifies.
+- The image carries the toolchains for every built-in adapter except Swift and Flutter:
+  Node, Go, four JDKs with Maven and Gradle, Rust, Ruby, PHP with Composer, C/C++, the .NET
+  SDK, Dart, Elixir with Erlang/OTP, and sbt for Scala. The .NET SDK adds about 700 MB; build
+  without it with `docker build --build-arg WITH_DOTNET=false .`, and C# repos then open as a
+  draft that CI verifies.
 
 ### Configuration
 
@@ -777,7 +779,7 @@ server error with its request ID.
   (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
 - C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and containerised, but
   their functions are not wrapped and no golden tests are recorded. A worker without the
-  toolchain (the default image has no Swift, Elixir, Dart, sbt or .NET) opens a draft that
+  toolchain (the default image has no Swift or Flutter) opens a draft that
   CI verifies.
 - Starter Dockerfiles for languages without an adapter are not run; check their entry point.
 - Mixed repositories are split by top-level folder; a language nested deeper inside another
@@ -805,6 +807,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.8.3 | No more "toolchain not found" for C#, Dart, Elixir and Scala: the image now carries the .NET SDK, Dart, Elixir with Erlang/OTP and sbt, so those repos are built, tested and booted on the live site. Sandbox fixes found on the way: NuGet's first-run mutex, .NET's W^X file mapping hitting the file-size limit, sbt's home folder and Unix socket path, Dart's output folder and Elixir projects without dependencies. Older .NET targets (net6.0, net8.0) run on the newest runtime. CI builds and tests a repo of each of these languages inside the production image |
 | v0.8.2 | Fix: a step that ran out of time, memory or disk could crash the run with `PermissionError` on hosts that drop the kill capability (Render). Repo2Prod now stops the step as the sandbox user and reports the limit that was hit |
 | v0.8.1 | Browser JavaScript gets tested instead of skipped: a `script.js` that touches `document` or `window` used to fail to load in Node and was skipped; now it loads with a stand-in page (as a module, or as a classic `<script>` whose top-level functions are collected), so its plain logic gets golden tests and API routes. More parameter names (total, price, percent, people, ...) get sample inputs |
 | v0.8.0 | More languages that just work: **PHP is stable** (12 of 13 real repositories ready on GitHub's runners); Java now builds old projects on JDK 8, 11 and 17 when the newest JDK refuses them, installs multi-module Maven builds and doesn't blame the refactor for tests the original already failed (9 of 12 ready, up from 4 of 6); Kotlin Multiplatform builds use the JVM target (3 of 4 ready, up from 0 of 2); Composer falls back to source installs and to newer PHP lock files; secrets in config files become `${NAME}` placeholders instead of code; internal errors carry a reference; the benchmark grows to 76 repositories and runs on GitHub's runners with results as annotations |

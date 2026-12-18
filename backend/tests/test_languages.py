@@ -11,8 +11,11 @@ from tests.sample_repos import (
     FAKE_STRIPE_KEY,
     make_c_repo,
     make_cpp_repo,
+    make_csharp_lib_repo,
     make_csharp_repo,
+    make_dart_repo,
     make_docker_repo,
+    make_elixir_repo,
     make_haskell_repo,
     make_kotlin_repo,
     make_php_repo,
@@ -21,13 +24,26 @@ from tests.sample_repos import (
     make_ruby_repo,
     make_rust_repo,
     make_rust_server_repo,
+    make_scala_repo,
     make_static_site_repo,
 )
 from tests.test_pipeline import _assert_clean_tree, _assert_ready, _files, _run
 
 needs = {
     tool: pytest.mark.skipif(not shutil.which(tool), reason=f"{tool} not installed")
-    for tool in ("cargo", "ruby", "php", "cmake", "gradle", "composer", "bundle")
+    for tool in (
+        "cargo",
+        "ruby",
+        "php",
+        "cmake",
+        "gradle",
+        "composer",
+        "bundle",
+        "dotnet",
+        "dart",
+        "mix",
+        "sbt",
+    )
 }
 
 
@@ -198,3 +214,34 @@ def test_polyglot_repo_gets_one_adapter_per_part(tmp_path, isolated_settings):
     assert {"core/Dockerfile", "web/Dockerfile", "admin/Dockerfile", "docker-compose.yml"} <= set(
         files
     )
+
+
+# Toolchains the production image carries since v0.8.3: each language builds and tests for real.
+@needs["dotnet"]
+def test_csharp_web_api_builds_and_boots(tmp_path, isolated_settings):
+    job = _run(make_csharp_repo(tmp_path / "todo"), isolated_settings)
+    _assert_ready(job, "build", "boot")
+
+
+@needs["dotnet"]
+def test_csharp_library_builds_and_runs_xunit(tmp_path, isolated_settings):
+    job = _run(make_csharp_lib_repo(tmp_path / "calc"), isolated_settings)
+    _assert_ready(job, "build", "tests")
+
+
+@needs["dart"]
+def test_dart_package_builds_and_tests(tmp_path, isolated_settings):
+    job = _run(make_dart_repo(tmp_path / "greeter"), isolated_settings)
+    _assert_ready(job, "tests")
+
+
+@needs["mix"]
+def test_elixir_project_builds_and_tests(tmp_path, isolated_settings):
+    job = _run(make_elixir_repo(tmp_path / "greeter"), isolated_settings)
+    _assert_ready(job, "build", "tests")
+
+
+@needs["sbt"]
+def test_scala_project_builds_and_tests(tmp_path, isolated_settings):
+    job = _run(make_scala_repo(tmp_path / "greeter"), isolated_settings)
+    _assert_ready(job, "build", "tests")

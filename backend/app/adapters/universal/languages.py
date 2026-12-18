@@ -94,7 +94,23 @@ class CSharpAdapter(ProfileAdapter):
             DOTNET_CLI_TELEMETRY_OPTOUT="1",
             DOTNET_NOLOGO="1",
             DOTNET_CLI_HOME=str(ctx.out_dir / ".r2p"),
+            # Older target frameworks (net6.0, net8.0) run on the newest runtime installed.
+            DOTNET_ROLL_FORWARD="Major",
+            # W^X double-maps JIT code through a file sized like the address space, which
+            # trips the sandbox's largest-file limit (SIGXFSZ) as soon as the app starts.
+            DOTNET_EnableWriteXorExecute="0",
+            # No build servers or node reuse: they talk over named pipes and mutexes that the
+            # sandbox's private home and temp folders do not share between steps.
+            MSBUILDDISABLENODEREUSE="1",
+            DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER="1",
+            UseSharedCompilation="false",
+            XDG_DATA_HOME=str(ctx.cache_dir / "xdg-data"),
         )
+        # NuGet's one-time migration takes a named mutex whose files live under the user's
+        # passwd home, which the sandbox hides. Marking it done skips the mutex entirely.
+        marker = ctx.cache_dir / "xdg-data" / "NuGet" / "Migrations" / "1"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
         return env
 
     def install_cmd(self, ctx):
@@ -459,6 +475,30 @@ class ScalaAdapter(ProfileAdapter):
     )
     install_hint = "Install a JDK and sbt to verify it locally."
 
+    def tool_env(self, ctx):
+        env = super().tool_env(ctx)
+        dirs = {k: ctx.cache_dir / "sbt" / k for k in ("global", "boot", "ivy", "coursier")}
+        for d in dirs.values():
+            d.mkdir(parents=True, exist_ok=True)
+        # The JVM takes its home from the passwd entry, which the sandbox hides, so point
+        # every sbt and Coursier folder at the shared cache instead.
+        env.update(
+            SBT_OPTS=" ".join(
+                (
+                    f"-Dsbt.global.base={dirs['global']}",
+                    f"-Dsbt.boot.directory={dirs['boot']}",
+                    f"-Dsbt.ivy.home={dirs['ivy']}",
+                    f"-Dsbt.coursier.home={dirs['coursier']}",
+                    f"-Duser.home={ctx.cache_dir / 'sbt'}",
+                    "-Dsbt.server.forcestart=false",
+                    "-Dsbt.supershell=false",
+                    "-Dsbt.color=false",
+                )
+            ),
+            COURSIER_CACHE=str(dirs["coursier"] / "cache"),
+        )
+        return env
+
     def is_test(self, rel: str) -> bool:
         return "/test/" in f"/{rel}"
 
@@ -691,7 +731,10 @@ class ElixirAdapter(ProfileAdapter):
         return [
             "sh",
             "-c",
-            "mix local.hex --force --if-missing && mix local.rebar --force && mix deps.get && MIX_ENV=test mix deps.compile",
+            # Hex and rebar only matter for dependencies; a project without any still builds
+            # when hex.pm cannot be reached, and deps.get reports the real error otherwise.
+            "{ mix local.hex --force --if-missing && mix local.rebar --force --if-missing; } || true;"
+            " mix deps.get && MIX_ENV=test mix deps.compile",
         ]
 
     def build_cmd(self, ctx):
@@ -795,6 +838,15 @@ class DartAdapter(ProfileAdapter):
             return False
         return super().detect_service(ctx)
 
+    def tool_env(self, ctx):
+        env = super().tool_env(ctx)
+        cache = ctx.cache_dir / "pub"
+        cache.mkdir(parents=True, exist_ok=True)
+        env.update(
+            PUB_CACHE=str(cache), DART_SUPPRESS_ANALYTICS="true", FLUTTER_SUPPRESS_ANALYTICS="true"
+        )
+        return env
+
     def _tool(self) -> str:
         return "flutter" if self.facts.get("flutter") else "dart"
 
@@ -806,7 +858,7 @@ class DartAdapter(ProfileAdapter):
             return ["flutter", "build", "web", "--release"]
         entry = self.facts.get("entry")
         return (
-            ["dart", "compile", "exe", f"bin/{entry}", "-o", ".r2p/app"]
+            ["sh", "-c", f"mkdir -p .r2p && exec dart compile exe bin/{entry} -o .r2p/app"]
             if entry
             else ["dart", "analyze"]
         )

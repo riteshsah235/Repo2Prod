@@ -789,6 +789,100 @@ def make_browser_repo(root: Path) -> Path:
     return root
 
 
+def make_csharp_lib_repo(root: Path) -> Path:
+    """A C# library with an xUnit test project (net8.0, runs on a newer SDK)."""
+    (root / "src").mkdir(parents=True, exist_ok=True)
+    (root / "tests").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "Calc.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n'
+        "    <TargetFramework>net8.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n"
+    )
+    (root / "src" / "Calc.cs").write_text(
+        "namespace Calc;\npublic static class Ops\n{\n"
+        "    public static int Add(int a, int b) => a + b;\n}\n"
+    )
+    (root / "tests" / "Calc.Tests.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n'
+        "    <TargetFramework>net8.0</TargetFramework>\n    <IsPackable>false</IsPackable>\n"
+        "  </PropertyGroup>\n  <ItemGroup>\n"
+        '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />\n'
+        '    <PackageReference Include="xunit" Version="2.9.2" />\n'
+        '    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />\n'
+        '  </ItemGroup>\n  <ItemGroup>\n    <ProjectReference Include="../src/Calc.csproj" />\n'
+        "  </ItemGroup>\n</Project>\n"
+    )
+    (root / "tests" / "OpsTests.cs").write_text(
+        "using Xunit;\nnamespace Calc.Tests;\npublic class OpsTests\n{\n"
+        "    [Fact]\n    public void Adds() => Assert.Equal(5, Calc.Ops.Add(2, 3));\n}\n"
+    )
+    _commit(root)
+    return root
+
+
+def make_dart_repo(root: Path) -> Path:
+    """A Dart package with a command-line entry point and a test."""
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "bin").mkdir(parents=True, exist_ok=True)
+    (root / "test").mkdir(parents=True, exist_ok=True)
+    (root / "pubspec.yaml").write_text(
+        "name: greeter\nversion: 1.0.0\nenvironment:\n  sdk: ^3.0.0\n"
+        "dev_dependencies:\n  test: ^1.24.0\n"
+    )
+    (root / "lib" / "greeter.dart").write_text("String greet(String name) => 'Hello, $name';\n")
+    (root / "bin" / "greeter.dart").write_text(
+        "import 'package:greeter/greeter.dart';\n\nvoid main() => print(greet('world'));\n"
+    )
+    (root / "test" / "greeter_test.dart").write_text(
+        "import 'package:greeter/greeter.dart';\nimport 'package:test/test.dart';\n\n"
+        "void main() {\n  test('greets', () => expect(greet('a'), 'Hello, a'));\n}\n"
+    )
+    _commit(root)
+    return root
+
+
+def make_elixir_repo(root: Path) -> Path:
+    """A Mix project with one ExUnit test and no dependencies."""
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "test").mkdir(parents=True, exist_ok=True)
+    (root / "mix.exs").write_text(
+        "defmodule Greeter.MixProject do\n  use Mix.Project\n\n"
+        '  def project, do: [app: :greeter, version: "0.1.0", elixir: "~> 1.14", deps: []]\n'
+        "end\n"
+    )
+    (root / "lib" / "greeter.ex").write_text(
+        'defmodule Greeter do\n  def greet(name), do: "Hello, #{name}"\nend\n'
+    )
+    (root / "test" / "test_helper.exs").write_text("ExUnit.start()\n")
+    (root / "test" / "greeter_test.exs").write_text(
+        "defmodule GreeterTest do\n  use ExUnit.Case\n"
+        '  test "greets", do: assert(Greeter.greet("a") == "Hello, a")\nend\n'
+    )
+    _commit(root)
+    return root
+
+
+def make_scala_repo(root: Path) -> Path:
+    """An sbt project with a main object and a munit test."""
+    (root / "project").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "main" / "scala").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "test" / "scala").mkdir(parents=True, exist_ok=True)
+    (root / "project" / "build.properties").write_text("sbt.version=1.11.7\n")
+    (root / "build.sbt").write_text(
+        'scalaVersion := "3.3.4"\nname := "greeter"\n'
+        'libraryDependencies += "org.scalameta" %% "munit" % "1.0.2" % Test\n'
+    )
+    (root / "src" / "main" / "scala" / "Main.scala").write_text(
+        'def greet(name: String): String = s"Hello, $name"\n\n'
+        '@main def run(): Unit = println(greet("world"))\n'
+    )
+    (root / "src" / "test" / "scala" / "MainSuite.scala").write_text(
+        'class MainSuite extends munit.FunSuite:\n  test("greets") {\n'
+        '    assertEquals(greet("a"), "Hello, a")\n  }\n'
+    )
+    _commit(root)
+    return root
+
+
 def _commit(root: Path) -> None:
     env_args = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)

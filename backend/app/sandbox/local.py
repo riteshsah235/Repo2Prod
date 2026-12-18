@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -157,6 +158,21 @@ def _chown_tree(root: Path, uid: int, gid: int) -> None:
             with contextlib.suppress(OSError):
                 if os.lstat(path).st_uid != uid:
                     os.chown(path, uid, gid, follow_symlinks=False)
+
+
+def _short_path(path: Path) -> str:
+    """A short alias for a long job folder, for tools that put Unix sockets under it."""
+    if len(str(path)) <= 40:
+        return str(path)
+    link = (
+        Path(tempfile.gettempdir()) / f"r2p-{hashlib.sha256(str(path).encode()).hexdigest()[:12]}"
+    )
+    with contextlib.suppress(OSError):
+        if os.readlink(link) != str(path):
+            link.unlink()
+    with contextlib.suppress(OSError):
+        link.symlink_to(path, target_is_directory=True)
+    return str(link) if link.is_symlink() else str(path)
 
 
 # Run as the sandbox user: argv[1] is "-1" (every process it owns) or "-PGID" (one group).
@@ -384,6 +400,8 @@ class LocalSandbox:
             {
                 "HOME": str(cwd),
                 "TMPDIR": inside_tmp,
+                # Unix sockets (sbt, Gradle, language servers) need a path under 108 bytes.
+                "XDG_RUNTIME_DIR": inside_tmp if self.tier != "none" else _short_path(tmp),
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "PYTHONHASHSEED": "0",
             }

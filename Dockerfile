@@ -1,7 +1,7 @@
 # One image for the whole app: the Vue build is served by FastAPI, and the job worker runs
 # inside the API process (EMBEDDED_WORKER=true), so it fits a single free Render service.
 
-ARG WITH_DOTNET=false
+ARG WITH_DOTNET=true
 
 # ---- 1. Build the frontend -------------------------------------------------------------
 FROM node:24-slim AS web
@@ -11,7 +11,7 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# ---- 2. Optional .NET SDK (adds ~700 MB): docker build --build-arg WITH_DOTNET=true . -----
+# ---- 2. .NET SDK for C# (adds ~700 MB; leave it out with --build-arg WITH_DOTNET=false) ----
 # Without it, C# repos still get a Dockerfile and CI, and open as a draft "verified in CI".
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-true
 FROM busybox:stable AS dotnet-false
@@ -22,10 +22,12 @@ FROM dotnet-${WITH_DOTNET} AS dotnet
 FROM python:3.13-slim AS runtime
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /usr/local/bin/
 
-# git for cloning; compilers, CMake, Ruby and PHP for the C/C++, Rust, Ruby and PHP adapters.
+# git for cloning; compilers, CMake, Ruby, PHP and Elixir (with Erlang/OTP) for the C/C++,
+# Rust, Ruby, PHP and Elixir adapters.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates build-essential cmake \
       ruby ruby-bundler php-cli php-mbstring php-xml php-curl php-zip unzip \
+      elixir erlang-nox erlang-dev \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/sandbox --shell /usr/sbin/nologin sandbox
 
@@ -47,10 +49,16 @@ COPY --from=rust:1-slim-trixie /usr/local/rustup /usr/local/rustup
 COPY --from=rust:1-slim-trixie /usr/local/cargo/bin /usr/local/cargo/bin
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 COPY --from=dotnet /usr/share/dotnet /usr/share/dotnet
+# Dart SDK for Dart packages and servers (Flutter apps still get a draft verified in CI).
+COPY --from=dart:stable /usr/lib/dart /usr/lib/dart
+# sbt launcher for Scala; it downloads the sbt and Scala versions each build asks for.
+ADD https://github.com/sbt/sbt/releases/download/v1.11.7/sbt-1.11.7.tgz /tmp/sbt.tgz
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && ln -s /usr/share/maven/bin/mvn /usr/local/bin/mvn \
  && ln -s /opt/gradle/bin/gradle /usr/local/bin/gradle \
+ && ln -s /usr/lib/dart/bin/dart /usr/local/bin/dart \
+ && tar -xzf /tmp/sbt.tgz -C /opt && rm /tmp/sbt.tgz && ln -s /opt/sbt/bin/sbt /usr/local/bin/sbt \
  && if [ -x /usr/share/dotnet/dotnet ]; then ln -s /usr/share/dotnet/dotnet /usr/local/bin/dotnet; fi
 
 ENV UV_COMPILE_BYTECODE=1 \
