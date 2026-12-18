@@ -94,3 +94,12 @@ class GitHubClient:
                     f"{resp.json().get('message', '')}"
                 )
             return resp.json()["html_url"]
+
+    def comment(self, token: str, full_name: str, number: int, body: str) -> None:
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+        with httpx.Client(base_url=self.settings.github_api_url, timeout=20) as http:
+            resp = http.post(
+                f"/repos/{full_name}/issues/{number}/comments", headers=headers, json={"body": body}
+            )
+            if resp.status_code >= 400:
+                raise GitHubError(f"GitHub refused the comment ({resp.status_code})")

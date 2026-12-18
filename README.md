@@ -7,14 +7,16 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.6.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.7.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
 ![Hosting](https://img.shields.io/badge/hosting-%240%20free%20tier-0a7a52)
 ![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
-[How it works](#how-it-works) · [Languages](#language-support) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model)
+**Live:** [repo2prod.onrender.com](https://repo2prod.onrender.com)
+
+[How it works](#how-it-works) · [Languages](#language-support) · [Coding agents (MCP)](#use-it-from-a-coding-agent-mcp) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model)
 
 <img src="docs/home-desktop.png" alt="Repo2Prod home page" width="760">
 
@@ -59,10 +61,12 @@ Every run ends in one of three outcomes:
 | <img src="docs/run-desktop.png" alt="A finished run with every gate passed" width="520"> | <img src="docs/run-phone.png" alt="The same run on a phone" width="190"> |
 | <img src="docs/home-desktop-dark.png" alt="Home page in dark mode" width="520"> | <img src="docs/home-phone.png" alt="Home page on a phone" width="190"> |
 | <img src="docs/failed-run-desktop.png" alt="A failed run explaining what went wrong and how to fix it" width="520"> | <img src="docs/failed-run-phone.png" alt="The same explanation on a phone" width="190"> |
+| <img src="docs/runs-desktop.png" alt="My runs with the account panel and the coding-agent (MCP) setup" width="520"> | <img src="docs/runs-phone.png" alt="My runs on a phone" width="190"> |
 
 Captured from a local run on the bundled Rust demo (`stats-rust`, a library crate with a
 committed key); the last row is a run of a repository with no code, which explains what went
-wrong and what to do. Light and dark themes follow the
+wrong and what to do, and the last row is My runs with the account panel and the one-line
+coding-agent setup. Light and dark themes follow the
 system setting and can be switched from the top bar.
 
 ## Features
@@ -160,6 +164,19 @@ system setting and can be switched from the top bar.
   each with its first error line and what to do), plus a **Copy error details** button for an
   issue or a chat
 - No sign-up: a guest session is created on first use, and "My runs" lists your history
+- **Sign in with GitHub** (optional): your runs follow your account across devices and the
+  daily allowance goes from 10 to 30 runs. Only the public profile is read and the GitHub
+  token is thrown away after sign-in
+- A README badge per repository (`/badge/repo/owner/name.svg`) that always shows the latest run
+
+### Works where you already are
+
+- **Coding agents:** Repo2Prod is an MCP server. Claude Code, Cursor or any MCP client can
+  start a run, wait for it, read what went wrong and fetch the patch (see
+  [Use it from a coding agent](#use-it-from-a-coding-agent-mcp))
+- **Pull request comments:** comment `/repo2prod rerun` on a pull request Repo2Prod opened and
+  a fresh run starts; the bot replies with a link and the result opens as a new pull request.
+  Only the repository's owners, members and collaborators can trigger it
 - Responsive from a 320px phone to a 1920px desktop, with light and dark themes
 
 ### Engineering
@@ -343,7 +360,7 @@ from the adapters; the results page lists each one.
 Repo2Prod/
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # REST + SSE routes under /api/v1
+│   │   ├── api/              # REST + SSE routes, MCP server and GitHub webhooks under /api/v1
 │   │   ├── adapters/         # One adapter per language
 │   │   │   ├── base.py       #   adapter interface, language census, registry
 │   │   │   ├── common/       #   shared service kit: golden tests, boot check, routes, docs
@@ -432,7 +449,9 @@ Send it as `Authorization: Bearer <token>` on every other call.
 | `GET` | `/health` | Liveness check |
 | `GET` | `/meta` | Version, supported languages, limits, enabled features |
 | `POST` | `/auth/guest` | Create a guest session |
-| `GET` | `/auth/me` | Current user, plan, runs used today and the daily limit |
+| `GET` | `/auth/me` | Current user, GitHub login, runs used today and the daily limit |
+| `POST` | `/auth/github/start` | URL to sign in with GitHub (when configured) |
+| `GET` | `/auth/github/callback` | GitHub's OAuth redirect; links the account and returns to `/runs` |
 | `POST` | `/jobs` | Start a run (requires an `Idempotency-Key` header) |
 | `GET` | `/jobs` | List your runs |
 | `GET` | `/jobs/{id}` | Run detail: status, outcome, gates, scorecard, report |
@@ -442,8 +461,10 @@ Send it as `Authorization: Bearer <token>` on every other call.
 | `GET` | `/jobs/{id}/artifacts/zip` | Download the hardened repository |
 | `POST` | `/jobs/{id}/cancel` | Cancel a queued or active run |
 | `POST` | `/jobs/{id}/rerun` | Start a fresh run of a finished one |
-| `GET` | `/badge/{id}.svg` | Public status badge for a README |
-| `POST` | `/webhooks/github` | GitHub App webhook (HMAC verified) |
+| `GET` | `/badge/{id}.svg` | Public status badge of one run |
+| `GET` | `/badge/repo/{owner}/{repo}.svg` | Public badge that follows a repository's latest run |
+| `POST` | `/mcp` | MCP server (Streamable HTTP, JSON-RPC) for coding agents |
+| `POST` | `/webhooks/github` | GitHub App webhook (HMAC verified); handles `/repo2prod rerun` comments |
 
 ### Create a run
 
@@ -509,6 +530,30 @@ A final `event: end` closes the stream. Reconnect with `Last-Event-ID` to resume
 
 </details>
 
+## Use it from a coding agent (MCP)
+
+Repo2Prod speaks the [Model Context Protocol](https://modelcontextprotocol.io) over Streamable
+HTTP at `/api/v1/mcp`, with the same bearer token as the website. Open **My runs**, press
+**Copy command**, and paste it into a terminal:
+
+```bash
+claude mcp add --transport http repo2prod https://repo2prod.onrender.com/api/v1/mcp \
+  --header "Authorization: Bearer r2p_..."
+```
+
+Then ask your agent something like *"harden github.com/you/project with Repo2Prod and apply
+the patch"*. Other MCP clients take the same URL and header.
+
+| Tool | What it does |
+| --- | --- |
+| `repo2prod_start_run` | Start a run on a public GitHub repository (optional branch) |
+| `repo2prod_get_run` | Status, outcome, gates, scorecard, pull request and the "what went wrong" diagnosis |
+| `repo2prod_get_patch` | The unified diff of a finished run, ready for `git apply` |
+| `repo2prod_list_runs` | Your recent runs |
+| `repo2prod_languages` | Supported languages and their maturity |
+
+Runs started by an agent count toward the same daily limit and show up in **My runs**.
+
 ## Getting started
 
 **Prerequisites:** Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+ and git. To
@@ -557,9 +602,9 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (102 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers |
-| Frontend unit (12 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, and the diagnosis panel |
-| End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, 404, and a check that nothing overflows the screen |
+| Backend (115 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
+| End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
 `make e2e` expects the API on `:8000` (with `ALLOW_LOCAL_REPOS=true` and the demo repos) and
 `npm run preview` on `:4173`. The real-repo benchmark is separate and slower: `cd backend &&
@@ -628,7 +673,27 @@ comments.
 | `GITHUB_TOKEN` | empty | Self-hosting alternative to the App |
 | `COMPOSER_GITHUB_TOKEN` | empty | Lifts GitHub's 60 requests/hour limit for PHP package downloads. Repository code can read it during installs, so use a fine-grained token with no permissions |
 
+| `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` | empty | Sign in with GitHub (the App's own OAuth client) |
+| `PUBLIC_URL` | from the request | The site's address, for the sign-in callback and links in PR comments |
+| `SIGNED_IN_DAILY_RUNS` | `30` | Daily runs for users signed in with GitHub |
+
 Without GitHub credentials, runs still produce the diff, patch and zip.
+
+### GitHub App
+
+One GitHub App gives Repo2Prod pull requests, PR-comment re-runs and Sign in with GitHub:
+
+1. [Create a GitHub App](https://github.com/settings/apps/new). Homepage: your site.
+   Callback URL: `https://<your-site>/api/v1/auth/github/callback`. Webhook URL:
+   `https://<your-site>/api/v1/webhooks/github` with a random secret.
+2. Repository permissions: **Contents** read and write, **Pull requests** read and write,
+   **Metadata** read. Subscribe to the **Issue comment** and **Pull request review comment**
+   events.
+3. Generate a private key and a client secret, then set `GITHUB_APP_ID`,
+   `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`,
+   `GITHUB_CLIENT_SECRET` and `PUBLIC_URL` on the API.
+4. Install the App on the repositories you want pull requests on. Without it, runs still
+   finish with a patch and a zip.
 
 ## Security model
 
@@ -723,9 +788,9 @@ server error with its request ID.
   and authenticated Composer downloads
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
-- Sign in with GitHub and one-click app install
+- One-click App install from the run page
 - A benchmark of real student and hackathon repositories per language
-- Re-run from PR comments, and an MCP server for coding agents
+- Act on PR review comments (re-run only the parts a reviewer commented on)
 
 ## Releases
 
@@ -734,6 +799,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.7.0 | Repo2Prod where you already work: an **MCP server** so Claude Code, Cursor and other coding agents can start runs, read the diagnosis and fetch the patch; **`/repo2prod rerun`** comments on its pull requests (maintainers only); **Sign in with GitHub**, so runs follow you across devices and the daily allowance rises to 30; a README badge per repository that always shows the latest run; an account and agent-setup panel on My runs; "Run again" now wakes a standalone worker straight away |
 | v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) that also runs weekly |
 | v0.5.0 | Full sandbox in production: a standalone worker for a free arm64 VM (Oracle Cloud) with namespaces and real CPU, woken by the API so Neon can sleep; downloads stored in Postgres; CI builds and self-tests the image on x86-64 and arm64; no repository size or file-count limit (a 357-file Python + Next.js repository runs Ready in 4 minutes); Next.js and other framework apps are built and started with their own scripts; fewer false secret findings |
 | v0.4.0 | Safe for strangers' code and stable languages: sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist proxy, hidden server secrets, per-job caches, memory, disk, process and output limits, and a selftest that CI runs in the production image; Render free-tier sizing; a 57-repository real-world benchmark, with Python, JavaScript / TypeScript, Go, Rust and Ruby promoted to stable; golden tests recorded twice to drop flaky values; failures the original code already had are reported instead of blamed on the refactor |

@@ -110,6 +110,10 @@ test('full run: messy Python repo becomes a verified service', async ({ page }, 
 
   await page.getByRole('link', { name: 'My runs' }).click()
   await expect(page.getByTestId('runs')).toContainText('hackathon-sentiment')
+  await expect(page.getByTestId('account')).toContainText(/runs used today/)
+  await expect(page.getByTestId('mcp-command')).toContainText('r2p_••••')
+  await page.getByRole('button', { name: 'Show token' }).click()
+  await expect(page.getByTestId('mcp-command')).toContainText(/Bearer r2p_[A-Za-z0-9_-]{20,}/)
   await noHorizontalOverflow(page)
   expect(errors).toEqual([])
 })

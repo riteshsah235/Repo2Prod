@@ -72,6 +72,13 @@ export const api = {
   getDiff: (id) => request(`/jobs/${id}/diff`),
   cancel: (id) => request(`/jobs/${id}/cancel`, { method: 'POST' }),
   rerun: (id) => request(`/jobs/${id}/rerun`, { method: 'POST' }),
+  me: () => request('/auth/me'),
+  githubSignIn: () => request('/auth/github/start', { method: 'POST' }),
+}
+
+// The command that connects a coding agent (Claude Code) to this site's MCP server.
+export function mcpCommand(origin, token) {
+  return `claude mcp add --transport http repo2prod ${origin}/api/v1/mcp --header "Authorization: Bearer ${token}"`
 }
 
 export async function download(id, kind) {

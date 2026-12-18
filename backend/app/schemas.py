@@ -20,6 +20,7 @@ class Me(BaseModel):
     github_login: str | None
     runs_today: int
     daily_limit: int
+    github_signin: bool = False
 
 
 class JobCreate(BaseModel):

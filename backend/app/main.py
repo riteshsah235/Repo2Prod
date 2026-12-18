@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
-from app.api import auth, jobs, meta, webhooks
+from app.api import auth, jobs, mcp, meta, webhooks
 from app.config import Settings, get_settings
 from app.db import init_db
 
@@ -110,7 +110,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
             headers={"X-Request-ID": request_id},
         )
 
-    for router in (meta.router, auth.router, jobs.router, webhooks.router):
+    for router in (meta.router, auth.router, jobs.router, webhooks.router, mcp.router):
         app.include_router(router, prefix="/api/v1")
 
     static = settings.static_dir

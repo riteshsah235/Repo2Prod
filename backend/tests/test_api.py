@@ -129,7 +129,7 @@ def test_db_sessions_commit_before_the_response_is_sent():
     guest token at once can get a 401. Every route must use the function scope."""
     from fastapi.routing import APIRoute
 
-    from app.api import auth, jobs, meta, webhooks
+    from app.api import auth, jobs, mcp, meta, webhooks
     from app.db import get_db
 
     def walk(dependant):
@@ -138,7 +138,7 @@ def test_db_sessions_commit_before_the_response_is_sent():
             yield from walk(dep)
 
     checked = 0
-    routes = [r for m in (auth, jobs, meta, webhooks) for r in m.router.routes]
+    routes = [r for m in (auth, jobs, mcp, meta, webhooks) for r in m.router.routes]
     for route in routes:
         if isinstance(route, APIRoute):
             for dep in walk(route.dependant):

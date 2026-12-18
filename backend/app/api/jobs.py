@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app import events
-from app.api.auth import runs_today
+from app.api.auth import daily_limit, runs_today
 from app.api.deps import create_limiter
 from app.config import get_settings
 from app.db import get_db
@@ -60,11 +60,46 @@ def _enforce_limits(db: Session, user: User) -> None:
             status.HTTP_429_TOO_MANY_REQUESTS,
             "You already have a run in progress. Wait for it to finish.",
         )
-    if user.plan == "free" and runs_today(db, user.id) >= settings.free_daily_runs:
+    if runs_today(db, user.id) >= daily_limit(user):
+        hint = "" if user.github_id else " Sign in with GitHub for a bigger daily allowance."
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Daily limit of {settings.free_daily_runs} runs reached.",
+            f"Daily limit of {daily_limit(user)} runs reached.{hint}",
         )
+
+
+def enqueue_job(
+    db: Session,
+    user: User,
+    *,
+    repo_url: str,
+    branch: str | None = None,
+    deploy_target: str = "render",
+    idempotency_key: str | None = None,
+    rerun_of: str | None = None,
+    message: str = "Queued. A worker will pick it up shortly.",
+) -> Job:
+    """Validate, apply the user's limits and queue a job. Shared by the REST API, PR comment
+    re-runs and the MCP server. The caller wakes the worker once the session is committed."""
+    try:
+        ref = parse_repo_url(repo_url, allow_local=get_settings().allow_local_repos)
+    except PipelineError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    _enforce_limits(db, user)
+    job = Job(
+        user_id=user.id,
+        idempotency_key=idempotency_key,
+        repo_url=ref.url,
+        repo_full_name=ref.full_name,
+        branch=branch,
+        deploy_target=deploy_target,
+        rerun_of=rerun_of,
+    )
+    db.add(job)
+    db.flush()
+    events.emit_in_session(db, job.id, "QUEUED", message, kind="stage")
+    db.refresh(job, ["scorecard"])
+    return job
 
 
 @router.post("", response_model=JobOut, status_code=status.HTTP_201_CREATED)
@@ -87,30 +122,19 @@ def create_job(
     if not create_limiter.allow(user.id):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Slow down a little")
     try:
-        ref = parse_repo_url(body.repo_url, allow_local=get_settings().allow_local_repos)
-    except PipelineError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    _enforce_limits(db, user)
-    job = Job(
-        user_id=user.id,
-        idempotency_key=idempotency_key,
-        repo_url=ref.url,
-        repo_full_name=ref.full_name,
-        branch=body.branch,
-        deploy_target=body.deploy_target,
-    )
-    db.add(job)
-    try:
-        db.flush()
+        job = enqueue_job(
+            db,
+            user,
+            repo_url=body.repo_url,
+            branch=body.branch,
+            deploy_target=body.deploy_target,
+            idempotency_key=idempotency_key,
+        )
     except IntegrityError:  # concurrent retry with the same key
         db.rollback()
         return db.scalar(
             select(Job).where(Job.user_id == user.id, Job.idempotency_key == idempotency_key)
         )
-    events.emit_in_session(
-        db, job.id, "QUEUED", "Queued. A worker will pick it up shortly.", kind="stage"
-    )
-    db.refresh(job, ["scorecard"])
     background.add_task(wake_worker)  # runs after the response, so the job is committed
     return job
 
@@ -227,22 +251,26 @@ def cancel(
 
 @router.post("/{job_id}/rerun", response_model=JobOut, status_code=status.HTTP_201_CREATED)
 def rerun(
-    job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")
+    job_id: str,
+    background: BackgroundTasks,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Job:
     old = _owned_job(db, job_id, user)
     if not old.status.is_terminal:
         raise HTTPException(status.HTTP_409_CONFLICT, "This run is still in progress")
-    _enforce_limits(db, user)
-    job = Job(
-        user_id=user.id,
+    job = rerun_job(db, old, f"Re-run of {old.id[:8]}. Queued.")
+    background.add_task(wake_worker)  # a standalone worker would otherwise sleep through it
+    return job
+
+
+def rerun_job(db: Session, old: Job, message: str) -> Job:
+    return enqueue_job(
+        db,
+        old.user,
         repo_url=old.repo_url,
-        repo_full_name=old.repo_full_name,
         branch=old.branch,
         deploy_target=old.deploy_target,
         rerun_of=old.id,
+        message=message,
     )
-    db.add(job)
-    db.flush()
-    events.emit_in_session(db, job.id, "QUEUED", f"Re-run of {old.id[:8]}. Queued.", kind="stage")
-    db.refresh(job, ["scorecard"])
-    return job

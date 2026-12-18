@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -12,7 +12,7 @@ from app.adapters.base import supported_languages
 from app.config import get_settings
 from app.db import get_db
 from app.integrations.github import GitHubClient
-from app.models import Job
+from app.models import TERMINAL_STATUSES, Job
 from app.sandbox import sandbox_status
 from app.schemas import Meta
 
@@ -44,6 +44,8 @@ def meta() -> Meta:
         features={
             "llm": s.llm_enabled,
             "github": GitHubClient(s).configured,
+            "github_signin": s.github_signin,
+            "mcp": True,
             "sandbox": s.sandbox_backend,
             "sandbox_ready": sandbox["ready"],
             "local_repos": s.allow_local_repos,
@@ -60,7 +62,26 @@ BADGE = """<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role=
 
 @router.get("/badge/{job_id}.svg", include_in_schema=False)
 def badge(job_id: str, db: Session = Depends(get_db, scope="function")) -> Response:
-    job = db.get(Job, job_id)
+    return _badge(db.get(Job, job_id))
+
+
+@router.get("/badge/repo/{owner}/{repo}.svg", include_in_schema=False)
+def repo_badge(owner: str, repo: str, db: Session = Depends(get_db, scope="function")) -> Response:
+    """Always the latest finished run of a repository, so a README badge stays current."""
+    job = db.scalar(
+        select(Job)
+        .where(
+            func.lower(Job.repo_full_name) == f"{owner}/{repo}".lower(),
+            Job.status.in_(TERMINAL_STATUSES),
+            Job.outcome.is_not(None),
+        )
+        .order_by(Job.finished_at.desc().nulls_last(), Job.created_at.desc())
+        .limit(1)
+    )
+    return _badge(job)
+
+
+def _badge(job: Job | None) -> Response:
     if job is None or job.outcome is None:
         label, color = "unknown", "#6b6359"
     elif job.outcome.value == "READY":

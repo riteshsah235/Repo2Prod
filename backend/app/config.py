@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     step_timeout_seconds: int = 900
     max_heal_attempts: int = 3
     free_daily_runs: int = 10
+    signed_in_daily_runs: int = 30  # users who signed in with GitHub
     free_concurrent_jobs: int = 1
     guest_signups_per_hour: int = 20
     artifact_retention_days: int = 30
@@ -104,6 +105,13 @@ class Settings(BaseSettings):
     github_webhook_secret: SecretStr | None = None
     github_token: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
+    github_web_url: str = "https://github.com"
+    # Sign in with GitHub: the GitHub App's own OAuth client (Settings > Client ID / secret).
+    github_client_id: str = ""
+    github_client_secret: SecretStr | None = None
+    # Where the site is served, for links in PR comments and the OAuth callback.
+    # Empty = taken from the request.
+    public_url: str = ""
     # Composer downloads packages through GitHub's API, which allows 60 requests an hour
     # without a token. This token is visible to repository code during installs, so use a
     # fine-grained token with NO permissions (public read only): it only raises the limit.
@@ -121,6 +129,7 @@ class Settings(BaseSettings):
         "github_token",
         "github_webhook_secret",
         "github_app_private_key",
+        "github_client_secret",
         "composer_github_token",
         "sandbox_shared_cache",
         "worker_wake_secret",
@@ -176,6 +185,10 @@ class Settings(BaseSettings):
         if self.github_app_private_key_path:
             return self.github_app_private_key_path.read_text()
         return None
+
+    @property
+    def github_signin(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret)
 
     @property
     def llm_enabled(self) -> bool:

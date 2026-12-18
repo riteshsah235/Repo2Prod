@@ -36,7 +36,12 @@ const modeLabel = computed(() => {
   if (parts.value.length) return `${parts.value.length} parts, one adapter each`
   return MODE_LABELS[job.value?.report?.mode] || ''
 })
-const badgeUrl = computed(() => `${location.origin}${apiUrl(`/badge/${props.id}.svg`)}`)
+// A GitHub repository gets a badge that always shows its latest run; local demos get this run's.
+const badgeUrl = computed(() => {
+  const full = job.value?.repo_full_name
+  const path = job.value?.repo_url?.startsWith('https://github.com/') && full ? `/badge/repo/${full}.svg` : `/badge/${props.id}.svg`
+  return `${location.origin}${apiUrl(path)}`
+})
 
 function latestGates() {
   const byName = new Map()
@@ -211,6 +216,7 @@ const headline = computed(() => {
             </div>
             <div v-if="job.status === 'COMPLETED'" class="card p-5">
               <p class="kicker mb-3">Share the badge</p>
+              <p class="mb-3 text-sm text-ink-2">Add it to your README. It always shows the latest run of this repository.</p>
               <img :src="badgeUrl" alt="Repo2Prod badge" class="h-5" />
               <button class="btn btn-ghost mt-4 w-full" @click="copyBadge">{{ copied ? 'Copied ✓' : 'Copy Markdown' }}</button>
             </div>

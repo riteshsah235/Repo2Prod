@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import AccountPanel from '../components/AccountPanel.vue'
 import StatusPill from '../components/StatusPill.vue'
 import { api } from '../lib/api.js'
 import { timeAgo } from '../lib/format.js'
@@ -15,7 +16,8 @@ onMounted(async () => {
   <div class="wrap pt-10 pb-10 sm:pt-14">
     <p class="kicker mb-3">My runs</p>
     <h1 class="display text-[clamp(2.2rem,6vw,3.6rem)]">Every repo you have hardened.</h1>
-    <p class="mt-3 text-ink-2">Runs are tied to this browser. Results are kept for 30 days.</p>
+    <p class="mt-3 text-ink-2">Runs are tied to this browser, or to your GitHub account once you sign in. Results are kept for 30 days.</p>
+    <AccountPanel />
     <p v-if="error" class="mt-6 text-red" role="alert">{{ error }}</p>
     <div v-if="jobs === null" class="mt-8 space-y-3"><div v-for="i in 3" :key="i" class="skeleton h-16" /></div>
     <div v-else-if="!jobs.length" class="card mt-8 p-8 text-center">

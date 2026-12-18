@@ -75,3 +75,12 @@ describe('run modes', () => {
     }
   })
 })
+
+describe('mcpCommand', () => {
+  it('builds the Claude Code command for this site', async () => {
+    const { mcpCommand } = await import('../../src/lib/api.js')
+    expect(mcpCommand('https://r2p.example', 'r2p_abc')).toBe(
+      'claude mcp add --transport http repo2prod https://r2p.example/api/v1/mcp --header "Authorization: Bearer r2p_abc"',
+    )
+  })
+})
