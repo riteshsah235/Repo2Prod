@@ -107,6 +107,8 @@ jobs:
               for g in r.get("failing", [])[:1]:
                   lines = [l for l in g["output"].splitlines() if l.strip() and "Picked up" not in l]
                   tail = " | ".join(lines[-6:])[:600]
+              if r.get("log"):  # an internal error: the end of its traceback
+                  tail = " | ".join(r["log"].strip().splitlines()[-8:])[:900]
               msg = f"{r['repo']} {r.get('outcome') or r.get('status')}: {why} || {tail}"
               drafts.append(re.sub(r"[\r\n%]", " ", msg))
           # GitHub keeps at most 10 annotations of each kind per step: four repos in each.

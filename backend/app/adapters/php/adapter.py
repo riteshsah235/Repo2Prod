@@ -423,15 +423,18 @@ CMD ["sh", "-c", "{serve}"]
     def language_gates(self, ctx: PipelineContext) -> list[GateResult]:
         gates = [self._gate_lint(ctx), self._gate_tests(ctx)]
         if self.facts.get("phpunit") and (ctx.out_dir / "vendor" / "bin" / "phpunit").exists():
+            gate = self.command_gate(
+                ctx,
+                "phpunit",
+                "Tests pass (phpunit)",
+                ["vendor/bin/phpunit"],
+                "phpunit passed",
+                timeout=900,
+            )
+            # The project's own suite can need the internet (DNS checks, remote fixtures),
+            # which the sandbox does not give tests: compare with the untouched original.
             gates.append(
-                self.command_gate(
-                    ctx,
-                    "phpunit",
-                    "Tests pass (phpunit)",
-                    ["vendor/bin/phpunit"],
-                    "phpunit passed",
-                    timeout=900,
-                )
+                self.preexisting(ctx, gate, ["vendor/bin/phpunit"], evidence=r"FAILURES!|ERRORS!")
             )
         return gates
 

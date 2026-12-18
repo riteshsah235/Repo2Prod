@@ -124,6 +124,8 @@ def project_child_close(pom: str, tag: str) -> int | None:
 
 class JavaAdapter(ServiceAdapter):
     name = "java"
+    # Maven and Gradle resolve from the shared cache; the original builds its own target/.
+    baseline_links = ()
     display_name = "Java"
     languages = frozenset({"Java"})
     manifests = ("pom.xml", "build.gradle", "build.gradle.kts")
@@ -557,12 +559,17 @@ class JavaAdapter(ServiceAdapter):
                 + ("./gradlew test" if (ctx.repo_dir / "gradlew").exists() else "gradle test")
             )
         else:
+            # The whole project goes in: plugins such as license or API checks read files
+            # outside src/. The project's own quality checks run in CI, not in the image build.
+            skips = " ".join(
+                f"-D{name}=true" for name in (*STYLE_CHECK_SKIPS, "gpg.skip", "enforcer.skip")
+            )
             build_stage = (
-                f"FROM maven:3.9-eclipse-temurin-{jdk} AS build\nWORKDIR /src\nCOPY pom.xml ./\n"
-                "RUN mvn -B -q dependency:go-offline\nCOPY src ./src\n"
+                f"FROM maven:3.9-eclipse-temurin-{jdk} AS build\nWORKDIR /src\nCOPY . .\n"
                 "# Tests run in CI; the image only needs the compiled classes.\n"
-                "RUN mvn -B -q package -DskipTests \\\n"
-                " && mvn -B -q dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/lib \\\n"
+                f"RUN mvn -B -q package -DskipTests {skips} \\\n"
+                " && mvn -B -q dependency:copy-dependencies -DincludeScope=runtime "
+                f"-DoutputDirectory=target/lib {skips} \\\n"
                 " && mkdir -p target/lib\n"
             )
             if self.spring:
@@ -762,7 +769,7 @@ jobs:
             ):  # JaCoCo came from a parent POM
                 result = mvn_test(False)
             reports = ctx.out_dir / "target" / "surefire-reports"
-        tests = failures = golden_failed = 0
+        tests = failures = golden_failed = generated_failed = 0
         found = sorted(reports.glob("TEST-*.xml"))
         if not found and self.build != "gradle":  # multi-module: one report folder per module
             found = sorted(ctx.out_dir.glob("*/target/surefire-reports/TEST-*.xml"))
@@ -775,6 +782,8 @@ jobs:
                 tests += 1
                 bad = any(child.tag in {"failure", "error"} for child in case)
                 failures += bad
+                if bad and "Repo2Prod" in case.get("classname", ""):
+                    generated_failed += 1
                 if bad and case.get("classname", "").endswith("Repo2ProdGoldenTest"):
                     golden_failed += 1
         coverage = None
@@ -788,6 +797,13 @@ jobs:
                     covered += int(cols[8])
             if missed + covered:
                 coverage = 100 * covered / (missed + covered)
+        # The project's own tests can fail without Repo2Prod (they need the internet, a newer
+        # JDK default, a display): the same command on the untouched original tells.
+        baseline = None
+        if self.build == "maven":
+            baseline = [*self._mvn_base(ctx), "-o", "test", "-Dsurefire.printSummary=true"]
+        elif self.build == "gradle":
+            baseline = [*self._gradle(ctx), "test", "--no-daemon", "--offline", "--continue"]
         return self.tests_gate(
             ctx,
             result,
@@ -797,6 +813,9 @@ jobs:
             golden_failed,
             coverage,
             start,
+            own_failures=failures - generated_failed,
+            baseline_cmd=baseline,
+            baseline_evidence=r"Tests run:.*(?:Failures|Errors): [1-9]|tests completed, \d+ failed",
         )
 
     def boot_spec(self, ctx: PipelineContext) -> dict[str, Any] | None:

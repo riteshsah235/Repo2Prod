@@ -214,3 +214,40 @@ def test_next_app_is_started_by_its_own_script_not_a_test_helper(tmp_path):
     assert adapter.detect_service(SimpleNamespace(repo_dir=tmp_path)) is True
     assert adapter.service_files == []
     assert adapter.entry is None  # boot and Dockerfile use `npm start`
+
+
+def test_kotlin_multiplatform_builds_only_the_jvm_target(tmp_path):
+    from app.adapters.universal.languages import is_multiplatform
+
+    conv = tmp_path / "buildSrc" / "src" / "main" / "kotlin"
+    conv.mkdir(parents=True)
+    (tmp_path / "build.gradle.kts").write_text('plugins { id("kotlin-conventions") }\n')
+    assert not is_multiplatform(tmp_path)
+    (conv / "kotlin-conventions.gradle.kts").write_text('plugins { kotlin("multiplatform") }\n')
+    assert is_multiplatform(tmp_path)
+
+
+def test_composer_fallbacks_recognise_their_errors():
+    from app.adapters.php.adapter import DIST_REFUSED, PHP_TOO_OLD
+
+    assert DIST_REFUSED.search("Could not authenticate against github.com")
+    assert DIST_REFUSED.search("Failed to download psr/log from dist: 403")
+    assert PHP_TOO_OLD.search(
+        "sebastian/version 7.1.0 requires php >=8.4 -> your php version (8.3.6) does not"
+    )
+    assert not PHP_TOO_OLD.search("Your requirements could not be resolved")
+
+
+def test_secrets_in_config_files_get_placeholders_not_code():
+    from types import SimpleNamespace
+
+    from app.adapters.java.adapter import JavaAdapter
+
+    finding = SimpleNamespace(value="q8ZtR4nW2vLx9Kp3", env_name="API_TOKEN")
+    adapter = JavaAdapter()
+    xml = adapter.fix_secret_file(None, "pom.xml", '<p token="q8ZtR4nW2vLx9Kp3"/>', [finding])
+    assert xml == '<p token="${env.API_TOKEN}"/>'
+    yml = adapter.fix_secret_file(None, "app.yml", "token: 'q8ZtR4nW2vLx9Kp3'", [finding])
+    assert yml == "token: '${API_TOKEN}'"
+    java = adapter.fix_secret_file(None, "A.java", 'String t = "q8ZtR4nW2vLx9Kp3";', [finding])
+    assert "System.getenv" in java
