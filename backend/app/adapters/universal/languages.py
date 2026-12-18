@@ -183,6 +183,19 @@ CMD ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${{PORT}} exec dotnet {self.app_name}.dl
 
 
 # ============================================================================== Kotlin / JVM
+def is_multiplatform(root: Path) -> bool:
+    """Whether the Gradle build (or its convention plugins) applies Kotlin Multiplatform."""
+    candidates = [
+        *root.glob("*.gradle.kts"),
+        *root.glob("*.gradle"),
+        *root.glob("*/build.gradle.kts"),
+        *root.glob("buildSrc/**/*.gradle.kts"),
+        *root.glob("build-logic/**/*.gradle.kts"),
+    ]
+    pattern = re.compile(r'kotlin\("multiplatform"\)|kotlin\.multiplatform|kotlin-multiplatform')
+    return any(pattern.search(read(path)) for path in candidates[:200])
+
+
 class KotlinAdapter(ProfileAdapter):
     name = "kotlin"
     display_name = "Kotlin"
@@ -237,6 +250,9 @@ class KotlinAdapter(ProfileAdapter):
             "spring": spring,
             "jdk": jdk if int(jdk) >= 17 else "17",
             "application": bool(re.search(r"\bapplication\b|mainClass", build)),
+            # Kotlin Multiplatform: build and test only the JVM target, so no native
+            # compiler download is needed and `test`/`testClasses` (which KMP lacks) are not run.
+            "multiplatform": tool == "gradle" and is_multiplatform(root),
         }
         if not wrapper:
             self.toolchain = ("java", "gradle" if tool == "gradle" else "mvn")
@@ -280,6 +296,8 @@ class KotlinAdapter(ProfileAdapter):
         ]
 
     def _jar_task(self) -> str:
+        if self.facts.get("multiplatform"):
+            return "jvmJar"
         if self.facts.get("spring"):
             return "bootJar"
         return "installDist" if self.facts.get("application") else "assemble"
@@ -287,7 +305,8 @@ class KotlinAdapter(ProfileAdapter):
     def install_cmd(self, ctx):
         if self.facts.get("build_tool") == "maven":
             return self._mvn(ctx, "-q", "test-compile", offline=False)
-        return self._gradle("-q", "testClasses", self._jar_task(), offline=False)
+        tests = "jvmTestClasses" if self.facts.get("multiplatform") else "testClasses"
+        return self._gradle("-q", tests, self._jar_task(), offline=False)
 
     def build_cmd(self, ctx):
         if self.facts.get("build_tool") == "maven":
@@ -297,7 +316,7 @@ class KotlinAdapter(ProfileAdapter):
     def test_cmd(self, ctx):
         if self.facts.get("build_tool") == "maven":
             return self._mvn(ctx, "test")
-        return self._gradle("test")
+        return self._gradle("jvmTest" if self.facts.get("multiplatform") else "test")
 
     def count_tests(self, output: str):
         rows = re.findall(r"Tests run:\s*(\d+), Failures:\s*(\d+), Errors:\s*(\d+)", output)

@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Language groups or owner/repo, comma-separated (empty = all 57)"
-        default: "Java,PHP,Kotlin"
+        description: "Language groups or owner/repo, comma-separated (empty = all)"
+        default: "Java,PHP,Kotlin,Mixed"
   schedule:
     - cron: "41 4 * * 0"
 
@@ -39,6 +39,8 @@ jobs:
         with:
           distribution: temurin
           java-version: |
+            8
+            11
             17
             21
       - uses: ruby/setup-ruby@v1
@@ -54,7 +56,7 @@ jobs:
           sudo chmod o+x /home/runner "$HOME" || true
       - name: Run the benchmark in the production sandbox
         env:
-          ONLY: ${{ github.event.inputs.only || 'Java,PHP,Kotlin' }}
+          ONLY: ${{ github.event.inputs.only || 'Java,PHP,Kotlin,Mixed' }}
           # Composer downloads through GitHub's API; the job's token lifts the 60/hour limit.
           COMPOSER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

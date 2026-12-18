@@ -37,6 +37,10 @@ COPY --from=golang:1.27 /usr/local/go /usr/local/go
 COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
 # Older Gradle wrappers (before 8.5) cannot run on JDK 21; jobs pick this one for them.
 COPY --from=eclipse-temurin:17-jdk /opt/java/openjdk /opt/java/jdk-17
+# Builds that only compile on an older JDK (old compiler plugins, Error Prone, Lombok, Java 8
+# Gradle toolchains) fall back to these; see app/adapters/common/jdk.py.
+COPY --from=eclipse-temurin:11-jdk /opt/java/openjdk /opt/java/jdk-11
+COPY --from=eclipse-temurin:8-jdk /opt/java/openjdk /opt/java/jdk-8
 COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
 COPY --from=gradle:8-jdk21 /opt/gradle /opt/gradle
 COPY --from=rust:1-slim-trixie /usr/local/rustup /usr/local/rustup

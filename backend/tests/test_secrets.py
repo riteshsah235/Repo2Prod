@@ -47,3 +47,16 @@ def test_scan_repo_dedupes_env_names(tmp_path):
 def test_entropy():
     assert shannon_entropy("aaaa") == 0
     assert shannon_entropy("abcd") == 2
+
+
+def test_build_template_tokens_are_not_secrets():
+    """Ant, Maven and CI templates (gson's `<replace token="$next-version$">`) are not keys."""
+    for line in (
+        '<replace token="$next-version$" value="${project.version}">',
+        'auth_token = "@AUTH_TOKEN_VALUE@"',
+        'api_key: "{{ secrets.API_KEY_X }}"',
+        'secret = "%MY_SECRET_9%"',
+        'token = "$(cat /run/secrets/tok)"',
+    ):
+        assert scan_text(line, "build.xml") == [], line
+    assert scan_text('api_key = "q8ZtR4nW2vLx9Kp3"', "a.py")  # a real-looking value still counts

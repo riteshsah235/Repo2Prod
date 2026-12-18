@@ -38,7 +38,11 @@ def load(only: str | None) -> list[tuple[str, str, str]]:
             continue
         group, repo, sha = (p.strip() for p in line.split("|"))
         wanted = [o.strip() for o in (only or "").split(",") if o.strip()]
-        if not wanted or any(o.lower() in group.lower() or o == repo for o in wanted):
+        # "Java" means the Java group, not JavaScript; "Python" still matches "Python + Jupyter".
+        g = group.lower()
+        if not wanted or any(
+            o.lower() == g or g.startswith(o.lower() + " ") or o == repo for o in wanted
+        ):
             entries.append((group, repo, sha))
     return entries
 
@@ -143,6 +147,9 @@ def run_one(entry: tuple[str, str, str], cache: Path, work: Path) -> dict:
         if not os.environ.get("R2P_BENCH_KEEP"):
             shutil.rmtree(data, ignore_errors=True)
     result = json.loads(out.read_text())
+    if result.get("status") == "FAILED" and "proc" in locals():
+        # An internal error: keep the traceback the worker logged, so it can be fixed.
+        result["log"] = proc.stderr.decode(errors="replace")[-3000:]
     result["group"], result["commit"] = group, sha
     out.write_text(json.dumps(result, indent=2))
     print(f"{result.get('outcome') or result['status']:>12}  {repo}", flush=True)

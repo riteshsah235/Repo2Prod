@@ -34,6 +34,7 @@ from app.adapters.common.functions import (
     keep_golden,
     sample_cases,
 )
+from app.adapters.common.jdk import write_gradle_toolchains
 from app.adapters.python import generator as pygen
 from app.analyzers.secrets import redact, scan_repo
 from app.events import emit
@@ -127,6 +128,16 @@ class ServiceAdapter(LanguageAdapter):
         raise NotImplementedError
 
     def fix_secret_file(self, ctx: PipelineContext, rel: str, text: str, findings) -> str:
+        if Path(rel).suffix not in self.suffixes:
+            # Config and build files (pom.xml, YAML, JSON, properties) get a ${NAME}
+            # placeholder; a code expression would break them (and Maven reads ${env.NAME}).
+            name = "${{env.{}}}" if rel.endswith(".xml") else "${{{}}}"
+            for f in findings:
+                for quote in ('"', "'"):
+                    text = text.replace(
+                        f"{quote}{f.value}{quote}", f"{quote}{name.format(f.env_name)}{quote}"
+                    )
+            return text
         for f in findings:
             for quote in ('"', "'", "`"):
                 text = text.replace(f"{quote}{f.value}{quote}", self.env_expr(f.env_name))
@@ -194,9 +205,12 @@ class ServiceAdapter(LanguageAdapter):
             "XDG_CONFIG_HOME": cache / "config",
             "XDG_CACHE_HOME": cache / "xdg",
             "GRADLE_USER_HOME": cache / "gradle",
+            # Kotlin Multiplatform keeps its native compiler here (default ~/.konan).
+            "KONAN_DATA_DIR": cache / "konan",
         }
         for d in dirs.values():
             d.mkdir(parents=True, exist_ok=True)
+        write_gradle_toolchains(dirs["GRADLE_USER_HOME"])
         env = {k: str(v) for k, v in dirs.items()}
         env.update(
             GOTOOLCHAIN="local",

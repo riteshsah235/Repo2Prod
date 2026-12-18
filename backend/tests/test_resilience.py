@@ -284,3 +284,33 @@ def test_a_crashed_job_process_reports_the_exception(tmp_path, isolated_settings
     with session_scope() as s:
         job = s.get(Job, job_id)
         assert "exit code 1: KeyError: 'gates'" in job.error_summary
+
+
+def test_gradle_finds_every_installed_jdk_for_toolchains(tmp_path):
+    """A build that asks for `jvmToolchain(8)` must find the worker's JDK 8."""
+    from app.adapters.common.jdk import write_gradle_toolchains
+
+    home = tmp_path / "gradle"
+    home.mkdir()
+    (home / "gradle.properties").write_text("org.gradle.caching=true\n")
+    jdks = {21: tmp_path / "jdk21", 8: tmp_path / "jdk8"}
+    write_gradle_toolchains(home, jdks)
+    write_gradle_toolchains(home, jdks)  # idempotent
+    lines = (home / "gradle.properties").read_text().splitlines()
+    assert lines == [
+        "org.gradle.caching=true",
+        f"org.gradle.java.installations.paths={tmp_path / 'jdk8'},{tmp_path / 'jdk21'}",
+    ]
+
+
+def test_maven_builds_that_need_an_older_jdk_are_recognised():
+    from app.adapters.java.adapter import JDK_MISMATCH
+
+    for line in (
+        "class file has wrong version 65.0, should be 53.0",
+        "error: Source option 6 is no longer supported. Use 8 or later.",
+        "Fatal error compiling: error: release version 5 not supported",
+        "java.lang.IllegalAccessError: class lombok.javac.apt.LombokProcessor",
+    ):
+        assert JDK_MISMATCH.search(line), line
+    assert not JDK_MISMATCH.search("[ERROR] cannot find symbol: method foo()")

@@ -12,6 +12,7 @@ from app.adapters.common.functions import FunctionSpec, Param
 from app.adapters.php import scripts
 from app.adapters.universal.base import ProfileAdapter, first_match, read
 from app.pipeline.context import GateResult, PipelineContext
+from app.sandbox.base import NetworkPolicy
 
 PHP_TYPES = {
     "int": "int",
@@ -42,6 +43,16 @@ def php_literal(value: Any) -> str:
 
 def php_str(text: str) -> str:
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+DIST_REFUSED = re.compile(
+    r"Could not authenticate against github\.com|API rate limit|rate limit exceeded"
+    r"|Failed to download \S+ from dist|status code 403",
+    re.I,
+)
+
+
+PHP_TOO_OLD = re.compile(r"requires php [^\n]*your php version", re.I)
 
 
 class PhpAdapter(ProfileAdapter):
@@ -132,6 +143,37 @@ class PhpAdapter(ProfileAdapter):
         if not self.facts.get("composer"):
             return None
         return ["composer", "install", "--no-interaction", "--no-progress", "--prefer-dist"]
+
+    def install(self, ctx: PipelineContext, log) -> bool:
+        if super().install(ctx, log) or not self.facts.get("composer"):
+            return True
+        if PHP_TOO_OLD.search(self.install_error or ""):
+            # The lock file was made on a newer PHP than the worker's. Most packages still run;
+            # the tests decide, and the Dockerfile uses the PHP version the project asks for.
+            log("The lock file wants a newer PHP than this worker has; installing anyway")
+            result = self.run(
+                ctx,
+                [*self.install_cmd(ctx), "--ignore-platform-req=php"],
+                timeout=900,
+                network=NetworkPolicy.INSTALL,
+            )
+            self.install_error = None if result.ok else result.tail(1500)
+            if result.ok:
+                return True
+        if not DIST_REFUSED.search(self.install_error or ""):
+            return False
+        # GitHub refused the zip downloads (60 requests an hour without a token, or a proxy
+        # that blocks its API): clone the packages with git instead, which has no such limit.
+        log("GitHub refused the package downloads; cloning the packages with git instead")
+        result = self.run(
+            ctx,
+            ["composer", "install", "--no-interaction", "--no-progress", "--prefer-source"],
+            timeout=900,
+            network=NetworkPolicy.INSTALL,
+            env={"GIT_TERMINAL_PROMPT": "0"},
+        )
+        self.install_error = None if result.ok else result.tail(1500)
+        return result.ok
 
     # --------------------------------------------------------------- introspect
     def introspect(self, ctx: PipelineContext, log) -> list[FunctionSpec]:

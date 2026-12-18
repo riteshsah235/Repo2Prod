@@ -16,7 +16,7 @@ from typing import Any
 import defusedxml.ElementTree as ET
 
 from app.adapters.common.functions import FunctionSpec, Param
-from app.adapters.common.jdk import jdk_env_for_gradle
+from app.adapters.common.jdk import installed_jdks, jdk_env, jdk_env_for_gradle
 from app.adapters.common.service import ServiceAdapter
 from app.adapters.java import runtime
 from app.pipeline.context import GateResult, PipelineContext
@@ -75,6 +75,29 @@ STYLE_CHECK_SKIPS = (
     "license.skip",
     "maven.javadoc.skip",
 )
+# The build needs an older JDK than the worker's default (old compiler plugins, forked javac,
+# `<source>1.6</source>`, Lombok or Error Prone versions that cannot read JDK 21 class files).
+JDK_MISMATCH = re.compile(
+    r"class file has wrong version|Unsupported class file major version"
+    r"|(?:release|source|target) (?:version )?\S+ (?:is )?not supported"
+    r"|Source option \d+ is no longer supported|Target option \d+ is no longer supported"
+    r"|invalid (?:target|source) release|NoSuchFieldError: TYPE_?TAG|com\.sun\.tools\.javac"
+    r"|IllegalAccessError: class lombok",
+    re.I,
+)
+# A module needs a sibling module's SNAPSHOT that was never built.
+SIBLING_MISSING = re.compile(r"Could not (?:resolve|find artifact)[^\n]*-SNAPSHOT", re.I)
+MODULE_INSTALL_SKIPS = [
+    "--fail-at-end",  # one odd module (a shrinker test, a benchmark) must not stop the rest
+    "-Dmaven.test.skip=true",
+    "-Dmaven.javadoc.skip=true",
+    "-Dmaven.source.skip=true",
+    "-Dgpg.skip=true",
+    "-Denforcer.skip=true",
+    "-Danimal.sniffer.skip=true",
+    "-Djapicmp.skip=true",
+    "-Dproguard.skip=true",
+]
 OFFLINE_MISS = re.compile(
     r"offline|Could not resolve|Cannot access|has not been downloaded|Could not find artifact"
     r"|Plugin .* could not be resolved|Non-resolvable",
@@ -107,8 +130,9 @@ class JavaAdapter(ServiceAdapter):
     toolchain = ("java", "javac")
 
     def tool_env(self, ctx: PipelineContext) -> dict[str, str]:
-        # An old Gradle wrapper cannot start on the newest JDK; use one it supports.
-        return {**super().tool_env(ctx), **jdk_env_for_gradle(ctx.repo_dir)}
+        # An old Gradle wrapper cannot start on the newest JDK; use one it supports. A Maven
+        # build that only works on an older JDK pins one in self.jdk_env (see mvn()).
+        return {**super().tool_env(ctx), **jdk_env_for_gradle(ctx.repo_dir), **self.jdk_env}
 
     toolchain_label = "Java (JDK)"
     suffixes = (".java",)
@@ -125,6 +149,9 @@ class JavaAdapter(ServiceAdapter):
         self.spring = False
         self.main_class = ""
         self.moves: dict[str, str] = {}  # plain layout -> Maven layout
+        self.jdk_env: dict[str, str] = {}  # older JDK pinned for this build, if it needs one
+        self.jdk_tried = False
+        self.pinned_jdk: int | None = None
 
     # ---------------------------------------------------------------- discovery
     def is_test(self, rel: str) -> bool:
@@ -168,6 +195,26 @@ class JavaAdapter(ServiceAdapter):
 
     def mvn(self, ctx: PipelineContext, args: list[str], timeout: int = 400) -> CommandResult:
         """Run Maven offline first; go online only when something is not in the cache yet."""
+        result = self._mvn_once(ctx, args, timeout)
+        if result.ok or self.jdk_tried or not JDK_MISMATCH.search(result.stdout + result.stderr):
+            return result
+        # Retry on each older installed JDK, newest first, and keep the first one that works.
+        self.jdk_tried = True
+        jdks = installed_jdks()
+        for major in sorted((m for m in jdks if m < max(jdks)), reverse=True):
+            self.jdk_env = jdk_env(jdks[major])
+            retry = self._mvn_once(ctx, args, timeout)
+            if retry.ok or not JDK_MISMATCH.search(retry.stdout + retry.stderr):
+                ctx.notes.append(
+                    f"The Maven build needs an older JDK, so it ran on JDK {major}; the "
+                    f"Dockerfile and CI use JDK {major} too."
+                )
+                self.pinned_jdk = major
+                return retry
+        self.jdk_env = {}
+        return result
+
+    def _mvn_once(self, ctx: PipelineContext, args: list[str], timeout: int) -> CommandResult:
         result = self.run(ctx, [*self._mvn_base(ctx), "-o", *args], timeout=timeout)
         if not result.ok and OFFLINE_MISS.search(result.stdout + result.stderr):
             result = self.run(
@@ -197,9 +244,20 @@ class JavaAdapter(ServiceAdapter):
             return True
         log("Resolving Maven dependencies")
         self.scratch(ctx)
-        result = self.mvn(
-            ctx, ["dependency:build-classpath", "-Dmdep.outputFile=.r2p/cp.txt"], timeout=400
-        )
+        classpath = ["dependency:build-classpath", "-Dmdep.outputFile=.r2p/cp.txt"]
+        result = self.mvn(ctx, classpath, timeout=400)
+        pom = (ctx.out_dir / "pom.xml").read_text(errors="replace")
+        if (
+            not result.ok
+            and "<modules>" in pom
+            and SIBLING_MISSING.search(result.stdout + result.stderr)
+        ):
+            # A multi-module build: modules depend on each other's SNAPSHOT jars, which only
+            # exist once the reactor has built them. Build and install them (into the job's
+            # own Maven cache), then resolve again.
+            log("Building the project's modules first (multi-module Maven build)")
+            self.mvn(ctx, ["-q", "install", *MODULE_INSTALL_SKIPS], timeout=900)
+            result = self.mvn(ctx, classpath, timeout=400)
         if not result.ok:
             self.install_error = result.tail(1500)
             return False
@@ -481,6 +539,7 @@ class JavaAdapter(ServiceAdapter):
         path.write_text(text)
 
     def deploy_files(self, ctx: PipelineContext) -> dict[str, str]:
+        jdk = self.pinned_jdk or 21
         if self.build == "gradle":
             build_stage = (
                 "FROM gradle:8-jdk21 AS build\nWORKDIR /src\nCOPY . .\n"
@@ -499,7 +558,7 @@ class JavaAdapter(ServiceAdapter):
             )
         else:
             build_stage = (
-                "FROM maven:3.9-eclipse-temurin-21 AS build\nWORKDIR /src\nCOPY pom.xml ./\n"
+                f"FROM maven:3.9-eclipse-temurin-{jdk} AS build\nWORKDIR /src\nCOPY pom.xml ./\n"
                 "RUN mvn -B -q dependency:go-offline\nCOPY src ./src\n"
                 "# Tests run in CI; the image only needs the compiled classes.\n"
                 "RUN mvn -B -q package -DskipTests \\\n"
@@ -519,7 +578,7 @@ class JavaAdapter(ServiceAdapter):
         dockerfile = f"""# syntax=docker/dockerfile:1
 # Generated by Repo2Prod. Built with the JDK, run on a slim JRE as a non-root user.
 {build_stage}
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:{jdk}-jre
 RUN useradd --system --uid 10001 app && mkdir -p /app
 {copy}USER app
 ENV PORT=8080
@@ -547,7 +606,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: {jdk}
           cache: {cache}
 {ci_steps}
 """
@@ -679,16 +738,22 @@ jobs:
             pom = ctx.out_dir / "pom.xml"
             own_jacoco = pom.exists() and "jacoco-maven-plugin" in pom.read_text(errors="replace")
 
+            # A multi-module build runs to `package`: a module's tests may need a sibling's
+            # finished jar (gson's JPMS tests need the modular jar), not just its classes.
+            multi = pom.exists() and "<modules>" in pom.read_text(errors="replace")
+            extra = [a for a in MODULE_INSTALL_SKIPS if "test" not in a] if multi else []
+
             def mvn_test(agent: bool) -> CommandResult:
                 return self.mvn(
                     ctx,
                     [
                         *([f"{JACOCO}:prepare-agent"] if agent else []),
-                        "test",
+                        "package" if multi else "test",
                         f"{JACOCO}:report",
                         "-Dmaven.test.failure.ignore=true",
+                        *extra,
                     ],
-                    timeout=500,
+                    timeout=900 if multi else 500,
                 )
 
             result = mvn_test(not own_jacoco)
@@ -698,7 +763,10 @@ jobs:
                 result = mvn_test(False)
             reports = ctx.out_dir / "target" / "surefire-reports"
         tests = failures = golden_failed = 0
-        for report in sorted(reports.glob("TEST-*.xml")):
+        found = sorted(reports.glob("TEST-*.xml"))
+        if not found and self.build != "gradle":  # multi-module: one report folder per module
+            found = sorted(ctx.out_dir.glob("*/target/surefire-reports/TEST-*.xml"))
+        for report in found:
             try:
                 root = ET.parse(report).getroot()
             except ET.ParseError:

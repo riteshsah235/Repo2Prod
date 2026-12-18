@@ -110,7 +110,9 @@ SKIP_DIRS = {
 # members and labels, not credentials. Real secrets mix in digits or random casing.
 WORDLIKE = re.compile(r"[A-Z]+(?:[_.\-][A-Z]+)*|[a-z]+(?:[_.\-][a-z]+)*|[a-z]+(?:[A-Z][a-z]+)+")
 PLACEHOLDERS = re.compile(
-    r"(?i)^(?:x+|your[_-]?|changeme|example|placeholder|dummy|test|<.*>|\$\{.*\}|\*+)"
+    r"(?i)^(?:x+|your[_-]?|changeme|example|placeholder|dummy|test|<.*>|\$\{.*\}|\*+"
+    # template tokens: Ant/Maven `$next-version$`, `@token@`, `%VAR%`, `{{ var }}`, `$(VAR)`
+    r"|\$[\w.\-]+\$$|@[\w.\-]+@$|%[\w.\-]+%$|\{\{.*\}\}$|\$\(.*\)$)"
 )
 
 

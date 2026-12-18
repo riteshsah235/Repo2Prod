@@ -66,6 +66,30 @@ def jdk_env_for_gradle(root: Path, jdks: dict[int, Path] | None = None) -> dict[
     usable = [major for major in jdks if major <= limit]
     if not usable:
         return {}
-    home = jdks[max(usable)]
+    return jdk_env(jdks[max(usable)])
+
+
+def jdk_env(home: Path) -> dict[str, str]:
+    """JAVA_HOME and PATH that put one JDK first."""
     path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
     return {"JAVA_HOME": str(home), "PATH": f"{home / 'bin'}{os.pathsep}{path}"}
+
+
+def write_gradle_toolchains(gradle_home: Path, jdks: dict[int, Path] | None = None) -> None:
+    """Tell Gradle where every installed JDK is, so a build that asks for a Java 8, 11 or 17
+    toolchain (`jvmToolchain(8)`) finds it on the worker instead of failing or downloading."""
+    jdks = installed_jdks() if jdks is None else jdks
+    if not jdks:
+        return
+    wanted = "org.gradle.java.installations.paths=" + ",".join(
+        str(jdks[major]) for major in sorted(jdks)
+    )
+    props = gradle_home / "gradle.properties"
+    try:
+        lines = props.read_text().splitlines() if props.exists() else []
+        kept = [ln for ln in lines if not ln.startswith("org.gradle.java.installations.paths=")]
+        if wanted in lines and len(kept) == len(lines) - 1:
+            return
+        props.write_text("\n".join([*kept, wanted]) + "\n")
+    except OSError:
+        pass  # a read-only cache only loses the hint

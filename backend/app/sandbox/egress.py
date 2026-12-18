@@ -40,7 +40,13 @@ DEFAULT_ALLOWLIST = (
     "s01.oss.sonatype.org",
     "oss.sonatype.org",
     ".gradle.org",
+    "maven.google.com",  # Android and Google build tools (R8, AGP)
+    "dl.google.com",
     "repo.scala-sbt.org",
+    "api.foojay.io",  # Gradle toolchain downloads (the JDKs themselves come from github.com)
+    "download.jetbrains.com",  # Kotlin/Native compilers for multiplatform builds
+    "download-cdn.jetbrains.com",
+    "cache-redirector.jetbrains.com",
     "scala.jfrog.io",
     # Rust
     "crates.io",
