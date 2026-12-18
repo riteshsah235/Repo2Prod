@@ -163,17 +163,16 @@ jobs:
             && composer --version && cmake --version | head -1 && cc --version | head -1 \
             && dotnet --version && dart --version && elixir --version | tail -n 1 && mix --version | tail -n 1 \
             && sbt --script-version'
-      - name: C#, Dart, Elixir and Scala repos build and test inside the image
+      - name: C#, Dart, Elixir and Scala projects build, test and boot inside the image
         run: |
           set +e
-          docker exec r2p sh -c 'uv pip install --python /opt/venv/bin/python -q pytest httpx \
-            && cd /app && python -m pytest -q -p no:cacheprovider -rf --tb=short \
-              tests/test_languages.py -k "csharp or dart or elixir or scala"' > lang.txt 2>&1
+          # Same settings as Render: basic tier, commands run as the sandbox user.
+          docker exec -e SANDBOX_ALLOW_WEAK_ISOLATION=true r2p python scripts/language_smoke.py > lang.txt 2>&1
           code=$?
           cat lang.txt
           if [ $code -ne 0 ]; then
             # Logs are not always downloadable; put the tail in an annotation too.
-            tail -n 60 lang.txt | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' | sed 's/^/::error title=Language tests in the image::/'
+            tail -n 60 lang.txt | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' | sed 's/^/::error title=Language smoke test in the image::/'
             echo
           fi
           exit $code
