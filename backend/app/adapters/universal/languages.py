@@ -725,6 +725,9 @@ class ElixirAdapter(ProfileAdapter):
         for key, sub in (("MIX_HOME", "mix"), ("HEX_HOME", "hex")):
             (cache / sub).mkdir(parents=True, exist_ok=True)
             env[key] = str(cache / sub)
+        # Mix 1.18+ coordinates builds over a loopback TCP socket; the sandbox may block IP
+        # sockets, and every step runs alone anyway, so turn the lock off.
+        env["MIX_OS_CONCURRENCY_LOCK"] = "0"
         return env
 
     def install_cmd(self, ctx):

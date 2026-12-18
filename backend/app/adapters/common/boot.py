@@ -1,5 +1,9 @@
 """Boot check run inside the sandbox: start the service on a free port and call it."""
 
+from __future__ import annotations
+
+from app.pipeline.context import GateResult, PipelineContext
+
 BOOT_SCRIPT = r"""
 import json, os, socket, subprocess, sys, time, urllib.error, urllib.request
 
@@ -73,3 +77,23 @@ print(detail)
 print(out[-3000:])
 sys.exit(0 if ok else 1)
 """
+
+
+def boot_unavailable(ctx: PipelineContext) -> GateResult | None:
+    """A skipped boot gate when the sandbox cannot open sockets at all, else None.
+
+    Hosts without a private network namespace (Render's free plan) run commands with IP
+    sockets blocked, so nothing can listen on a port. Say so instead of blaming the code.
+    """
+    if getattr(ctx.sandbox, "has_loopback", True):
+        return None
+    return GateResult(
+        "boot",
+        "Service boots",
+        True,
+        "Not checked on this worker: its sandbox blocks network sockets",
+        "This host has no private network namespace, so the sandbox blocks every IP socket "
+        "and no service can listen on a port. Run the service locally, or use a worker with "
+        "namespaces (docs/WORKER.md), to check it.",
+        skipped=True,
+    )

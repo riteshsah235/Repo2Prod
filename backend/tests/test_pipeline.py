@@ -192,3 +192,16 @@ def test_oversized_repo_fails_with_a_clear_message(tmp_path, isolated_settings, 
     job = _run(repo, isolated_settings)
     assert job.status == JobStatus.FAILED
     assert "limit is 3" in job.error_summary
+
+
+def test_boot_is_skipped_not_failed_when_the_sandbox_blocks_sockets(
+    tmp_path, isolated_settings, monkeypatch
+):
+    """Render's free plan has no network namespace: nothing can listen, so say so."""
+    from app.sandbox.local import LocalSandbox
+
+    monkeypatch.setattr(LocalSandbox, "has_loopback", property(lambda self: False))
+    job = _run(make_node_service_repo(tmp_path / "notes"), isolated_settings)
+    gates = {g["name"]: g for g in job.gates}
+    assert gates["boot"]["skipped"] and "blocks network sockets" in gates["boot"]["summary"]
+    assert job.outcome == JobOutcome.READY

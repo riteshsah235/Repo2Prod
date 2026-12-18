@@ -25,7 +25,7 @@ from typing import Any
 import lizard
 
 from app.adapters.base import LanguageAdapter, language_census
-from app.adapters.common.boot import BOOT_SCRIPT
+from app.adapters.common.boot import BOOT_SCRIPT, boot_unavailable
 from app.adapters.common.functions import (
     JSON_TYPES,
     MAX_ENDPOINTS,
@@ -628,6 +628,8 @@ Guidance for AI coding agents and new contributors working on this repository.
             return GateResult(
                 "boot", "Service boots", True, "No runnable service to start", skipped=True
             )
+        if (unavailable := boot_unavailable(ctx)) is not None:
+            return unavailable
         sample = next((fn for fn in self.endpoints if fn.passing_golden), None)
         if sample is not None and self.mode == "library":
             spec["probe"] = {"path": sample.route, "body": sample.passing_golden[0]["args"]}

@@ -16,6 +16,7 @@ from pathlib import Path
 import defusedxml.ElementTree as ET
 
 from app.adapters.base import IGNORED_DIRS, LanguageAdapter, language_census
+from app.adapters.common.boot import boot_unavailable
 from app.adapters.python import generator as gen
 from app.adapters.python.analyzer import (
     SourceUnit,
@@ -793,6 +794,8 @@ class PythonAdapter(LanguageAdapter):
         return pytest_gate, golden_gate
 
     def _gate_boot(self, ctx: PipelineContext) -> GateResult:
+        if (unavailable := boot_unavailable(ctx)) is not None:
+            return unavailable
         (ctx.out_dir / ".r2p" / "boot_check.py").write_text(BOOT_CHECK)
         args = [PY, ".r2p/boot_check.py"]
         sample = next((ep for ep in self.endpoints for g in ep.golden if g.get("ok")), None)
