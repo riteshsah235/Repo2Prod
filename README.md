@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.7.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.8.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -28,9 +28,9 @@ click. It moves the logic into importable modules, moves secrets and paths into 
 everything in an API with a Dockerfile, CI and a free deploy file, and only calls the result
 ready when hard checks pass.
 
-Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust
-and Ruby are stable, measured on a benchmark of real public repositories; Java and PHP get the
-full treatment in beta; C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
+Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust,
+Ruby and PHP are stable, measured on a benchmark of real public repositories; Java gets the
+full treatment in beta (75% ready); C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
 booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
@@ -195,7 +195,7 @@ system setting and can be switched from the top bar.
   cannot poison another's dependencies
 - A sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist and resource
   limits, plus a selftest that attacks it from the inside
-- A benchmark of 57 pinned public repositories that decides when a language is stable
+- A benchmark of 76 pinned public repositories that decides when a language is stable
 
 ## How it works
 
@@ -293,10 +293,10 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | Python + Jupyter | **Stable** | FastAPI, typed schemas | pytest + pytest-cov |
 | JavaScript / TypeScript | **Stable** | `node:http`, no dependencies (Node 22.18+, Node 24 in the image) | `node:test`, built-in coverage |
 | Go | **Stable** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
-| Java | **Beta** | JDK `HttpServer` (Java 21) | JUnit 5 + JaCoCo, Maven |
+| Java | **Beta** | JDK `HttpServer` (Java 21; JDK 8, 11 and 17 for older builds) | JUnit 5 + JaCoCo, Maven |
 | Rust | **Stable** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
 | Ruby | **Stable** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
-| PHP | **Beta** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
+| PHP | **Stable** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
 | Mixed repositories | **Beta** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
 | C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++ | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
 | Static sites | **Any** | Unprivileged nginx on `$PORT` with `/health` | Link check, boot check |
@@ -316,8 +316,9 @@ Every adapter works in one of these modes, shown on the run page:
 ### Benchmark
 
 A language is **stable** when at least 80% of its repositories in the real-repo benchmark open
-a ready pull request and none crash. The benchmark runs 57 pinned public repositories through
-the full pipeline in the production sandbox (`python scripts/benchmark.py`); every repo, its
+a ready pull request and none crash. The benchmark runs 76 pinned public repositories through
+the full pipeline in the production sandbox (`python scripts/benchmark.py`, or the Benchmark
+workflow on GitHub's runners, which also builds every Dockerfile); every repo, its
 failing gates and the reason for each draft are in
 [backend/benchmark/RESULTS.md](backend/benchmark/RESULTS.md).
 
@@ -328,14 +329,15 @@ failing gates and the reason for each draft are in
 | Go | 8 | 8 | 100% | Stable |
 | Rust | 4 | 4 | 100% | Stable |
 | Ruby | 5 | 5 | 100% | Stable |
-| Java | 6 | 4 | 67% | Beta |
-| PHP | 4 | 2 | 50% | Beta |
-| Kotlin | 2 | 0 | 0% | Build |
+| PHP | 13 | 12 | 92% | Stable |
+| Java | 12 | 9 | 75% | Beta |
+| Kotlin | 4 | 3 | 75% | Build |
+| Mixed repositories | 2 | 1 | 50% | Beta |
 
-No run crashed: every draft finished with a report that names the failing gate. Most of the
-remaining drafts come from the repositories' age or from the benchmark machine's network
-(a blocked snapshot repository, GitHub's download API and a Maven Central rate limit), not
-from the adapters; the results page lists each one.
+No run crashed: every draft finished with a report that names the failing gate. Java, Kotlin,
+PHP and mixed repositories were measured on GitHub's runners in v0.8.0. The remaining drafts
+come mostly from the repositories themselves (a dead JetBrains Space plugin repository, a
+JDK 9-only compiler setup, a Dockerfile step that fails); the results page lists each one.
 
 ## Tech stack
 
@@ -602,7 +604,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (115 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Backend (122 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
 | Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
@@ -766,8 +768,9 @@ server error with its request ID.
 - PHP packages download from GitHub's API, which allows 60 requests an hour without a token;
   set `COMPOSER_GITHUB_TOKEN` (a no-permission token) for projects with many Composer
   dependencies.
-- Library mode covers functions that take and return JSON-friendly values. Java and PHP are
-  still in beta. Rust wraps library crates only
+- Library mode covers functions that take and return JSON-friendly values. Java is still in
+  beta: multi-module Maven builds pass their tests but the generated Dockerfile can miss
+  sibling modules. Rust wraps library crates only
   (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
 - C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and containerised, but
   their functions are not wrapped and no golden tests are recorded. A worker without the
@@ -784,8 +787,8 @@ server error with its request ID.
 
 ## Roadmap
 
-- Move Java, PHP and Kotlin to stable: more benchmark repositories, older JDKs for old builds,
-  and authenticated Composer downloads
+- Move Java, Kotlin and mixed repositories to stable: sibling modules in the generated Maven
+  Dockerfile, more benchmark repositories
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - One-click App install from the run page
@@ -799,6 +802,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.8.0 | More languages that just work: **PHP is stable** (12 of 13 real repositories ready on GitHub's runners); Java now builds old projects on JDK 8, 11 and 17 when the newest JDK refuses them, installs multi-module Maven builds and doesn't blame the refactor for tests the original already failed (9 of 12 ready, up from 4 of 6); Kotlin Multiplatform builds use the JVM target (3 of 4 ready, up from 0 of 2); Composer falls back to source installs and to newer PHP lock files; secrets in config files become `${NAME}` placeholders instead of code; internal errors carry a reference; the benchmark grows to 76 repositories and runs on GitHub's runners with results as annotations |
 | v0.7.0 | Repo2Prod where you already work: an **MCP server** so Claude Code, Cursor and other coding agents can start runs, read the diagnosis and fetch the patch; **`/repo2prod rerun`** comments on its pull requests (maintainers only); **Sign in with GitHub**, so runs follow you across devices and the daily allowance rises to 30; a README badge per repository that always shows the latest run; an account and agent-setup panel on My runs; "Run again" now wakes a standalone worker straight away |
 | v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) that also runs weekly |
 | v0.5.0 | Full sandbox in production: a standalone worker for a free arm64 VM (Oracle Cloud) with namespaces and real CPU, woken by the API so Neon can sleep; downloads stored in Postgres; CI builds and self-tests the image on x86-64 and arm64; no repository size or file-count limit (a 357-file Python + Next.js repository runs Ready in 4 minutes); Next.js and other framework apps are built and started with their own scripts; fewer false secret findings |
