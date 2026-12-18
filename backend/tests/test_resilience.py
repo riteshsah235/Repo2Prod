@@ -328,3 +328,39 @@ def test_crashes_carry_a_reference_without_values():
         ref = crash_reference(exc)
     assert ref.startswith("KeyError")
     assert "sk-do-not-leak" not in ref
+
+
+def test_kill_falls_back_to_the_sandbox_user_without_cap_kill(monkeypatch):
+    """Render drops CAP_KILL: root may not signal the sandbox user's processes."""
+    import signal as _signal
+    import subprocess as _subprocess
+
+    from app.sandbox import local
+
+    calls = []
+
+    def denied(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(local.os, "killpg", denied)
+    sandbox = local.LocalSandbox.__new__(local.LocalSandbox)
+    monkeypatch.setattr(sandbox, "_signal_as_sandbox_user", calls.append, raising=False)
+    proc = _subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        sandbox._kill_tree(proc)
+        assert calls == [str(-proc.pid)]
+        assert proc.wait(timeout=5) == -_signal.SIGKILL  # proc.kill() still stops our own child
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_kill_snippet_kills_a_process_group():
+    import subprocess as _subprocess
+    import sys as _sys
+
+    from app.sandbox.local import KILL_SNIPPET
+
+    proc = _subprocess.Popen(["sleep", "30"], start_new_session=True)
+    _subprocess.run([_sys.executable, "-I", "-S", "-c", KILL_SNIPPET, str(-proc.pid)], check=True)
+    assert proc.wait(timeout=5) == -9

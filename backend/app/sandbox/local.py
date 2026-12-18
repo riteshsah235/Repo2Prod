@@ -159,6 +159,17 @@ def _chown_tree(root: Path, uid: int, gid: int) -> None:
                     os.chown(path, uid, gid, follow_symlinks=False)
 
 
+# Run as the sandbox user: argv[1] is "-1" (every process it owns) or "-PGID" (one group).
+KILL_SNIPPET = (
+    "import os, signal, sys\n"
+    "t = int(sys.argv[1])\n"
+    "try:\n"
+    "    os.kill(t, signal.SIGKILL) if t == -1 else os.killpg(-t, signal.SIGKILL)\n"
+    "except OSError:\n"
+    "    pass\n"
+)
+
+
 @functools.cache
 def detect_tier(run_as: tuple[int, int] | None, requested: str) -> str:
     """The strongest launcher mode that works on this host, found by running ``true``."""
@@ -267,11 +278,47 @@ class LocalSandbox:
         process still owned by the sandbox user is a leftover, so kill them all."""
         if self.tier != "none" or self.run_as is None or self.settings.worker_concurrency != 1:
             return
+        denied = False
         for pid in os.listdir("/proc"):
             if pid.isdigit():
-                with contextlib.suppress(OSError):
+                try:
                     if os.stat(f"/proc/{pid}").st_uid == self.run_as.pw_uid:
                         os.kill(int(pid), signal.SIGKILL)
+                except PermissionError:
+                    denied = True
+                except OSError:
+                    pass
+        if denied:
+            # kill(-1) from the sandbox user reaches every process it owns, and nothing else.
+            self._signal_as_sandbox_user("-1")
+
+    def _signal_as_sandbox_user(self, target: str) -> None:
+        """Send SIGKILL as the sandbox user. Hosts that drop CAP_KILL (Render, some managed
+        container platforms) let root change user but not signal another user's processes."""
+        if self.run_as is None:
+            return
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [sys.executable, "-I", "-S", "-c", KILL_SNIPPET, target],
+                user=self.run_as.pw_uid,
+                group=self.run_as.pw_gid,
+                extra_groups=[],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+
+    def _kill_tree(self, proc: subprocess.Popen) -> None:
+        """Kill a command's whole process group, even where root may not signal it."""
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            self._signal_as_sandbox_user(str(-proc.pid))
+            with contextlib.suppress(OSError):
+                proc.kill()
 
     # -------------------------------------------------------------------------- run
     def _job_root(self, cwd: Path) -> Path:
@@ -439,9 +486,11 @@ class LocalSandbox:
                 if _tree_size(job_root, disk_budget) > disk_budget:
                     killed_for = "disk"
             if killed_for:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+                self._kill_tree(proc)
+                # A launcher that cannot be signalled exits on its own once its sandboxed
+                # children are gone, so do not wait for it forever.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=60)
                 break
             time.sleep(0.05 if now - start < 2 else 0.5 if memory_budget else 0.2)
         stderr = err.text()
