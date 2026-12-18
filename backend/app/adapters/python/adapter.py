@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -81,6 +82,16 @@ sys.exit(0 if ok else 1)
 """
 
 
+def server_tool(name: str) -> str:
+    """A tool Repo2Prod itself depends on (ruff, ty): from PATH, or next to the Python running
+    Repo2Prod, so a worker whose PATH lacks the virtualenv (sudo, systemd) still finds it."""
+    found = shutil.which(name)
+    if found:
+        return found
+    beside = Path(sys.executable).parent / name
+    return str(beside) if beside.exists() else name
+
+
 class PythonAdapter(LanguageAdapter):
     name = "python"
     display_name = "Python + Jupyter"
@@ -122,7 +133,7 @@ class PythonAdapter(LanguageAdapter):
     ) -> subprocess.CompletedProcess[str]:
         existing = [p for p in paths if (ctx.out_dir / p).exists()]
         return subprocess.run(
-            ["ruff", *args, "--no-cache", *existing],
+            [server_tool("ruff"), *args, "--no-cache", *existing],
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
@@ -634,7 +645,7 @@ class PythonAdapter(LanguageAdapter):
         # Problems the untouched original already had are the author's, not Repo2Prod's.
         before = self._lint_findings(
             subprocess.run(
-                ["ruff", *args, "--no-cache", "."],
+                [server_tool("ruff"), *args, "--no-cache", "."],
                 cwd=ctx.repo_dir,
                 capture_output=True,
                 text=True,
@@ -823,10 +834,10 @@ class PythonAdapter(LanguageAdapter):
         )
 
     def _gate_types(self, ctx: PipelineContext) -> GateResult:
-        if not shutil.which("ty"):
+        if not shutil.which(server_tool("ty")):
             return GateResult("types", "Type check (ty)", True, "ty not installed", skipped=True)
         proc = subprocess.run(
-            ["ty", "check", "--python", PY, self.api_dir],
+            [server_tool("ty"), "check", "--python", PY, self.api_dir],
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,

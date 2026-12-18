@@ -186,7 +186,7 @@ LANGUAGES = [
     {"name": "Java", "status": "beta", "detail": "JDK HttpServer, JUnit 5, Maven"},
     {"name": "Rust", "status": "stable", "detail": "std-only HTTP service, cargo test"},
     {"name": "Ruby", "status": "stable", "detail": "stdlib HTTP service, minitest"},
-    {"name": "PHP", "status": "beta", "detail": "built-in router, FrankenPHP image"},
+    {"name": "PHP", "status": "stable", "detail": "built-in router, FrankenPHP image"},
     {
         "name": "Mixed repos",
         "status": "beta",

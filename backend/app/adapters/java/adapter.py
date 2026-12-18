@@ -206,7 +206,7 @@ class JavaAdapter(ServiceAdapter):
         for major in sorted((m for m in jdks if m < max(jdks)), reverse=True):
             self.jdk_env = jdk_env(jdks[major])
             retry = self._mvn_once(ctx, args, timeout)
-            if retry.ok or not JDK_MISMATCH.search(retry.stdout + retry.stderr):
+            if retry.ok:
                 ctx.notes.append(
                     f"The Maven build needs an older JDK, so it ran on JDK {major}; the "
                     f"Dockerfile and CI use JDK {major} too."
