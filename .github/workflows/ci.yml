@@ -140,6 +140,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+      - name: Free disk space (the image carries every toolchain and four JDKs)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          docker system prune -af || true
+          df -h / | tail -n 1
       - name: Build the production image
         run: docker build -t repo2prod .
       - name: Start it and check health and the toolchains
