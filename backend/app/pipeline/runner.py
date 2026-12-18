@@ -45,6 +45,20 @@ STAGE_VERBS = {
 SCORECARD_FIELDS = {c.name for c in Scorecard.__table__.columns} - {"job_id"}
 
 
+def crash_reference(exc: BaseException) -> str:
+    """Exception type and the innermost Repo2Prod frame, e.g. "KeyError at
+    adapters/mixed.py:120", so a report can be traced without the server logs. It names no
+    values, so nothing from the repository leaks into it."""
+    import traceback
+
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if "/app/" in f.filename]
+    where = ""
+    if frames:
+        last = frames[-1]
+        where = f" at {last.filename.split('/app/', 1)[1]}:{last.lineno}"
+    return f"{type(exc).__name__}{where}"
+
+
 class JobRunner:
     def __init__(self, job_id: str, worker_id: str, settings: Settings) -> None:
         self.job_id = job_id
@@ -171,13 +185,14 @@ class JobRunner:
             self._finish(ctx, JobStatus.FAILED, None, error=str(exc))
         except BudgetExceeded as exc:
             self._finish(ctx, JobStatus.FAILED, None, error=f"Stopped: {exc}")
-        except Exception:
+        except Exception as exc:
             logger.exception("job %s crashed", self.job_id)
             self._finish(
                 ctx,
                 JobStatus.FAILED,
                 None,
-                error="Repo2Prod hit an internal error. The team has the logs.",
+                error="Repo2Prod hit an internal error. The team has the logs. "
+                f"Reference: {crash_reference(exc)}",
             )
         finally:
             self._stop.set()

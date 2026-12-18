@@ -314,3 +314,17 @@ def test_maven_builds_that_need_an_older_jdk_are_recognised():
     ):
         assert JDK_MISMATCH.search(line), line
     assert not JDK_MISMATCH.search("[ERROR] cannot find symbol: method foo()")
+
+
+def test_crashes_carry_a_reference_without_values():
+    from app.pipeline.runner import crash_reference
+
+    def boom(secret):
+        return {"a": 1}[secret]
+
+    try:
+        boom("sk-do-not-leak")
+    except KeyError as exc:
+        ref = crash_reference(exc)
+    assert ref.startswith("KeyError")
+    assert "sk-do-not-leak" not in ref
