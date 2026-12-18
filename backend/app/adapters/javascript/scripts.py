@@ -34,6 +34,7 @@ INTROSPECT_MJS = r"""
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { BROWSER_ERROR, loadBrowser } from './browser.mjs'
 
 function splitTop(text) {
   const parts = []
@@ -71,32 +72,77 @@ function params(fn) {
   return out
 }
 
-const files = JSON.parse(readFileSync('.r2p/js-files.json', 'utf8'))
-const found = []
-for (const file of files) {
-  let mod
-  try {
-    mod = await import(pathToFileURL(resolve(file)).href)
-  } catch (err) {
-    found.push({ file, error: String(err && err.message || err).slice(0, 300) })
-    continue
-  }
+function exported(mod) {
+  const out = []
   const seen = new Set()
   const add = (name, value) => {
     if (typeof value !== 'function' || seen.has(name) || name === 'default') return
     seen.add(name)
-    const ps = params(value)
-    found.push({
-      file, name,
-      async: value.constructor && value.constructor.name === 'AsyncFunction',
-      generator: /GeneratorFunction/.test(value.constructor && value.constructor.name),
-      params: ps,
-    })
+    out.push([name, value])
   }
   for (const [name, value] of Object.entries(mod)) add(name, value)
   const def = mod.default
   if (def && typeof def === 'object' && !Array.isArray(def)) {
     for (const [name, value] of Object.entries(def)) add(name, value)
+  }
+  return out
+}
+
+const message = (err) => String(err && err.message || err).slice(0, 300)
+const MODULE_SYNTAX = /^\s*(import\s|export\s)|\brequire\(|\bmodule\.exports\b|\bexports\./m
+
+// Browser code fails in Node because there is no page. Load it again with a stand-in page:
+// as a module when it exports functions, or as a classic <script> when it does not.
+async function loadAsBrowserCode(file) {
+  const url = pathToFileURL(resolve(file)).href
+  try {
+    const fns = exported(await loadBrowser(url, 'page'))
+    if (fns.length) return { browser: 'page', fns }
+  } catch {
+    // try it as a classic script
+  }
+  if (MODULE_SYNTAX.test(readFileSync(file, 'utf8')) || !/\.c?js$/.test(file)) return null
+  return { browser: 'script', fns: exported(await loadBrowser(url, 'script')) }
+}
+
+const files = JSON.parse(readFileSync('.r2p/js-files.json', 'utf8'))
+const found = []
+const loadedPlain = {}
+const failed = {}
+// First every file as it is, before the stand-in page exists, then the browser files.
+for (const file of files) {
+  try {
+    loadedPlain[file] = exported(await import(pathToFileURL(resolve(file)).href))
+  } catch (err) {
+    failed[file] = err
+  }
+}
+for (const file of files) {
+  let fns = loadedPlain[file], browser
+  if (file in failed) {
+    let loaded = null
+    let error = message(failed[file])
+    if (BROWSER_ERROR.test(error)) {
+      try {
+        loaded = await loadAsBrowserCode(file)
+      } catch (again) {
+        error = `${error}; with a stand-in page: ${message(again)}`
+      }
+    }
+    if (!loaded) {
+      found.push({ file, error, browser: BROWSER_ERROR.test(error) })
+      continue
+    }
+    ;({ fns, browser } = loaded)
+    found.push({ file, loaded: browser, count: fns.length })
+  }
+  for (const [name, value] of fns) {
+    found.push({
+      file, name, browser,
+      async: value.constructor && value.constructor.name === 'AsyncFunction',
+      generator: /GeneratorFunction/.test(value.constructor && value.constructor.name),
+      params: params(value),
+    })
   }
 }
 writeFileSync('.r2p/js-functions.json', JSON.stringify(found))
@@ -107,8 +153,15 @@ HARNESS_MJS = r"""
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { loadBrowser } from './browser.mjs'
 
 class Unrecordable extends Error {}
+
+// Plain objects only; works for objects made inside a browser script's own context too.
+const isPlain = (value) => {
+  const proto = Object.getPrototypeOf(value)
+  return proto === null || (Object.getPrototypeOf(proto) === null && typeof value.then !== 'function')
+}
 
 function norm(value, depth = 0) {
   if (depth > 20) throw new Unrecordable('too deep')
@@ -119,7 +172,7 @@ function norm(value, depth = 0) {
   }
   if (typeof value === 'string' || typeof value === 'boolean') return value
   if (Array.isArray(value)) return value.map((v) => norm(v, depth + 1))
-  if (typeof value === 'object' && !(value instanceof Promise) && value.constructor === Object) {
+  if (typeof value === 'object' && isPlain(value)) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, norm(v, depth + 1)]))
   }
   throw new Unrecordable(`cannot record a ${value && value.constructor ? value.constructor.name : typeof value}`)
@@ -133,7 +186,8 @@ for (const c of cases) {
   const record = { ...c }
   let fn
   try {
-    modules[c.module] ??= await import(pathToFileURL(resolve(c.module)).href)
+    const url = pathToFileURL(resolve(c.module)).href
+    modules[c.module] ??= await (c.browser ? loadBrowser(url, c.browser) : import(url))
     fn = pick(modules[c.module], c.func)
   } catch (err) {
     out.push({ ...record, ok: false, crashed: true, error: 'ImportError', message: String(err).slice(0, 200) })
@@ -240,5 +294,125 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   createServer().listen(port, process.env.HOST || '0.0.0.0', () => {
     console.log(`listening on http://localhost:${port}`)
   })
+}
+"""
+
+# Loads browser code (files that touch `document`, `window`, ...) in Node with a stand-in page,
+# so its plain logic can still be recorded, tested and served. Generated next to the service.
+BROWSER_MJS = r"""// Generated by Repo2Prod: loads browser code in Node with a stand-in page.
+// The page is a no-op: DOM calls return empty placeholders and event handlers never fire,
+// so only functions with plain inputs and outputs give meaningful results.
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+export const BROWSER_ERROR = /\b(document|window|self|navigator|localStorage|sessionStorage|location|history|alert|confirm|prompt|requestAnimationFrame|cancelAnimationFrame|getComputedStyle|matchMedia|HTMLElement|Element|Node|Event|CustomEvent|customElements|MutationObserver|IntersectionObserver|ResizeObserver|Image|Audio|FileReader|DOMParser|addEventListener|innerWidth|innerHeight) is not defined\b/
+
+export const IS_PLACEHOLDER = Symbol.for('repo2prod.placeholder')
+
+// An object that accepts anything: every property, call and `new` returns another one.
+export function placeholder() {
+  const store = new Map()
+  return new Proxy(function () {}, {
+    get(target, key) {
+      if (key === IS_PLACEHOLDER) return true
+      if (key === Symbol.toPrimitive) return () => ''
+      if (key === Symbol.iterator) return function* () {}
+      if (key === 'then') return undefined
+      if (key === 'toString' || key === 'valueOf') return () => ''
+      if (key === 'length') return 0
+      if (key === 'prototype') return target.prototype
+      if (typeof key === 'symbol') return undefined
+      if (!store.has(key)) store.set(key, placeholder())
+      return store.get(key)
+    },
+    set(_, key, value) { store.set(key, value); return true },
+    apply() { return placeholder() },
+    construct() { return placeholder() },
+  })
+}
+
+class MemoryStorage {
+  #items = new Map()
+  get length() { return this.#items.size }
+  key(i) { return [...this.#items.keys()][i] ?? null }
+  getItem(key) { return this.#items.has(String(key)) ? this.#items.get(String(key)) : null }
+  setItem(key, value) { this.#items.set(String(key), String(value)) }
+  removeItem(key) { this.#items.delete(String(key)) }
+  clear() { this.#items.clear() }
+}
+
+const noop = () => {}
+const PLACEHOLDERS = ['document', 'location', 'history', 'HTMLElement', 'Element', 'Node', 'Event',
+  'CustomEvent', 'customElements', 'MutationObserver', 'IntersectionObserver', 'ResizeObserver',
+  'Image', 'Audio', 'FileReader', 'DOMParser']
+
+export function browserGlobals() {
+  const g = {
+    localStorage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+    alert: noop, confirm: () => false, prompt: () => null,
+    requestAnimationFrame: () => 0, cancelAnimationFrame: noop,
+    getComputedStyle: () => placeholder(),
+    matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop }),
+    addEventListener: noop, removeEventListener: noop, dispatchEvent: () => true,
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1,
+  }
+  for (const name of PLACEHOLDERS) g[name] = placeholder()
+  return g
+}
+
+let installed = false
+export function installBrowserGlobals() {
+  if (installed) return
+  installed = true
+  const g = { ...browserGlobals(), window: globalThis, self: globalThis }
+  for (const [name, value] of Object.entries(g)) {
+    try {
+      if (typeof globalThis[name] !== 'undefined') continue
+    } catch {
+      // a getter that throws (for example Node's own localStorage without a file): replace it
+    }
+    try {
+      Object.defineProperty(globalThis, name, { value, writable: true, configurable: true })
+    } catch {
+      // not replaceable; leave Node's own
+    }
+  }
+}
+
+const TOP_LEVEL = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?\s*([A-Za-z_$][\w$]*)|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=)/gm
+
+// A classic <script> file: run it in its own context and return its top-level functions.
+export function loadScript(file) {
+  const code = readFileSync(file, 'utf8')
+  const context = {
+    console, setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
+    URL, URLSearchParams, TextEncoder, TextDecoder, structuredClone, fetch, navigator: globalThis.navigator,
+    ...browserGlobals(),
+  }
+  context.window = context
+  context.self = context
+  vm.createContext(context)
+  vm.runInContext(code, context, { filename: file })
+  const names = new Set([...code.matchAll(TOP_LEVEL)].map((m) => m[1] || m[2]))
+  const out = {}
+  for (const name of names) {
+    let value
+    try {
+      value = vm.runInContext(name, context)
+    } catch {
+      continue
+    }
+    if (typeof value === 'function' && !value[IS_PLACEHOLDER]) out[name] = value
+  }
+  return out
+}
+
+// mode 'page': import the module with the stand-in page installed globally.
+// mode 'script': a classic script without exports, loaded by loadScript.
+export async function loadBrowser(url, mode) {
+  installBrowserGlobals()
+  if (mode === 'script') return loadScript(fileURLToPath(url))
+  return import(url + (url.includes('?') ? '&' : '?') + 'r2p-page')
 }
 """

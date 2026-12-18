@@ -1,6 +1,6 @@
 [project]
 name = "repo2prod"
-version = "0.8.0"
+version = "0.8.1"
 description = "Turn any messy prototype into a tested, production-ready service in one click."
 readme = "../README.md"
 requires-python = ">=3.12"

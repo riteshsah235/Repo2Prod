@@ -115,6 +115,8 @@ class JavaScriptAdapter(ServiceAdapter):
         self.service_dir = "service"
         self.entry: str | None = None
         self.has_health = False
+        # browser files (they use `document`, `window`, ...) -> "page" or "script" load mode
+        self.browser_files: dict[str, str] = {}
 
     # ---------------------------------------------------------------- discovery
     def is_test(self, rel: str) -> bool:
@@ -229,6 +231,7 @@ class JavaScriptAdapter(ServiceAdapter):
         scratch = self.scratch(ctx)
         (scratch / "js-files.json").write_text(json.dumps(candidates))
         (scratch / "introspect.mjs").write_text(scripts.INTROSPECT_MJS)
+        (scratch / "browser.mjs").write_text(scripts.BROWSER_MJS)
         result = self.run(ctx, self.node_cmd(".r2p/introspect.mjs"), timeout=60)
         listed = self.read_json(scratch / "js-functions.json")
         if not result.ok or listed is None:
@@ -237,7 +240,22 @@ class JavaScriptAdapter(ServiceAdapter):
         functions: list[FunctionSpec] = []
         for item in listed:
             if "error" in item:
-                log(f"Skipped {item['file']}: it fails to load ({item['error']})", "warning")
+                if item.get("browser"):
+                    log(
+                        f"Skipped {item['file']}: it is browser code and still fails to load "
+                        f"with a stand-in page ({item['error']})",
+                        "warning",
+                    )
+                else:
+                    log(f"Skipped {item['file']}: it fails to load ({item['error']})", "warning")
+                continue
+            if "loaded" in item:
+                self.browser_files[item["file"]] = item["loaded"]
+                kind = "module" if item["loaded"] == "page" else "classic <script>"
+                log(
+                    f"{item['file']} is browser code (it uses the web page); loaded it as a "
+                    f"{kind} with a stand-in page, found {item['count']} function(s) to test"
+                )
                 continue
             key = f"{item['file']}:{item['name']}"
             if item.get("async") or item.get("generator"):
@@ -265,10 +283,13 @@ class JavaScriptAdapter(ServiceAdapter):
 
     def record(self, ctx: PipelineContext, cases: list[dict], log) -> list[dict] | None:
         for case in cases:
-            case["order"] = [p.name for p in self.functions[case["key"]].params]
+            fn = self.functions[case["key"]]
+            case["order"] = [p.name for p in fn.params]
+            case["browser"] = self.browser_files.get(fn.module)
         scratch = self.scratch(ctx)
         (scratch / "cases.json").write_text(json.dumps(cases))
         (scratch / "harness.mjs").write_text(scripts.HARNESS_MJS)
+        (scratch / "browser.mjs").write_text(scripts.BROWSER_MJS)
         result = self.run(ctx, self.node_cmd(".r2p/harness.mjs"), timeout=120)
         records = self.read_json(scratch / "golden.json")
         if not result.ok or records is None:
@@ -304,8 +325,9 @@ class JavaScriptAdapter(ServiceAdapter):
         imports, routes = [], []
         modules = sorted({fn.module for fn in self.endpoints})
         alias = {m: f"m{i}" for i, m in enumerate(modules)}
-        for module in modules:
-            imports.append(f"import * as {alias[module]} from '../{module}'")
+        imports += module_imports(modules, alias, self.browser_files, "./browser.mjs")
+        if any(m in self.browser_files for m in modules):
+            self.write(ctx, f"{sdir}/browser.mjs", scripts.BROWSER_MJS)
         for fn in self.endpoints:
             names = json.dumps([p.name for p in fn.params])
             required = json.dumps([p.name for p in fn.params if not p.optional])
@@ -423,7 +445,11 @@ jobs:
         written: dict[str, int] = {}
         golden = [fn for fn in self.functions if fn.golden]
         if golden:
-            text, count = golden_tests(golden)
+            text, count = golden_tests(
+                golden, self.browser_files, f"../{self.service_dir}/browser.mjs"
+            )
+            if any(fn.module in self.browser_files for fn in golden):
+                self.write(ctx, f"{self.service_dir}/browser.mjs", scripts.BROWSER_MJS)
             written[self.write(ctx, f"{TEST_DIR}/golden.check.mjs", text)] = count
         if self.mode == "library":
             text, count = api_tests(self.endpoints, self.service_dir)
@@ -667,7 +693,27 @@ def _js(value: Any) -> str:
     return json.dumps(value)
 
 
-def golden_tests(functions: list[FunctionSpec]) -> tuple[str, int]:
+def module_imports(
+    modules: list[str], alias: dict[str, str], browser: dict[str, str], loader: str
+) -> list[str]:
+    """Import lines for the original modules; browser files go through the stand-in page."""
+    lines = [f"import {{ loadBrowser }} from '{loader}'"] if set(modules) & set(browser) else []
+    for module in modules:
+        if module in browser:
+            lines.append(
+                f"const {alias[module]} = await loadBrowser("
+                f"new URL('../{module}', import.meta.url).href, '{browser[module]}')"
+            )
+        else:
+            lines.append(f"import * as {alias[module]} from '../{module}'")
+    return lines
+
+
+def golden_tests(
+    functions: list[FunctionSpec],
+    browser: dict[str, str] | None = None,
+    loader: str = "../service/browser.mjs",
+) -> tuple[str, int]:
     modules = sorted({fn.module for fn in functions})
     alias = {m: f"m{i}" for i, m in enumerate(modules)}
     lines = [
@@ -675,7 +721,7 @@ def golden_tests(functions: list[FunctionSpec]) -> tuple[str, int]:
         "// Do not edit these to make them pass; fix the code instead.",
         "import { test } from 'node:test'",
         "import assert from 'node:assert/strict'",
-        *[f"import * as {alias[m]} from '../{m}'" for m in modules],
+        *module_imports(modules, alias, browser or {}, loader),
         "",
         "const pick = (mod, name) => (typeof mod[name] === 'function' ? mod[name] : mod.default?.[name])",
         scripts.CLOSE_HELPER,

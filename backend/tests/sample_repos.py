@@ -736,6 +736,59 @@ def make_polyglot_repo(root: Path) -> Path:
     return root
 
 
+BROWSER_SCRIPT_JS = """// Tip calculator page script (a classic <script>, no modules).
+const form = document.getElementById('tip-form')
+const output = document.querySelector('#result')
+
+function tipAmount(bill, percent) {
+  return Math.round(bill * percent) / 100
+}
+
+const splitBill = (total, people) => {
+  if (people < 1) throw new Error('at least one person')
+  return { each: Math.round((total / people) * 100) / 100, people }
+}
+
+function render(bill, percent) {
+  output.textContent = String(tipAmount(bill, percent))
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault()
+  render(Number(form.bill.value), Number(form.percent.value))
+})
+localStorage.setItem('visited', 'yes')
+"""
+
+BROWSER_MODULE_MJS = """// Page module: touches the page as soon as it loads.
+const app = document.querySelector('#app')
+
+export function formatPrice(cents) {
+  return '$' + (cents / 100).toFixed(2)
+}
+
+app.textContent = formatPrice(1999)
+window.addEventListener('resize', () => {})
+"""
+
+
+def make_browser_repo(root: Path) -> Path:
+    """A static web page whose scripts use document/window at load time."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "index.html").write_text(
+        "<!doctype html><title>Tips</title><form id=tip-form></form><p id=result></p>"
+        '<div id=app></div><script src="script.js"></script>'
+        '<script type="module" src="ui.mjs"></script>\n'
+    )
+    (root / "script.js").write_text(BROWSER_SCRIPT_JS)
+    (root / "ui.mjs").write_text(BROWSER_MODULE_MJS)
+    (root / "package.json").write_text(
+        json.dumps({"name": "tips", "version": "1.0.0", "private": True}, indent=2)
+    )
+    _commit(root)
+    return root
+
+
 def _commit(root: Path) -> None:
     env_args = ["-c", "user.email=test@example.com", "-c", "user.name=Test"]
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)

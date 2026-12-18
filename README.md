@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.8.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.8.1-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -604,7 +604,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (122 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Backend (123 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
 | Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
@@ -768,6 +768,9 @@ server error with its request ID.
 - PHP packages download from GitHub's API, which allows 60 requests an hour without a token;
   set `COMPOSER_GITHUB_TOKEN` (a no-permission token) for projects with many Composer
   dependencies.
+- Browser JavaScript runs against a stand-in page: DOM calls return empty placeholders and
+  event handlers never fire, so only functions with plain inputs and outputs are checked
+  meaningfully; the page itself is not rendered.
 - Library mode covers functions that take and return JSON-friendly values. Java is still in
   beta: multi-module Maven builds pass their tests but the generated Dockerfile can miss
   sibling modules. Rust wraps library crates only
@@ -802,6 +805,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.8.1 | Browser JavaScript gets tested instead of skipped: a `script.js` that touches `document` or `window` used to fail to load in Node and was skipped; now it loads with a stand-in page (as a module, or as a classic `<script>` whose top-level functions are collected), so its plain logic gets golden tests and API routes. More parameter names (total, price, percent, people, ...) get sample inputs |
 | v0.8.0 | More languages that just work: **PHP is stable** (12 of 13 real repositories ready on GitHub's runners); Java now builds old projects on JDK 8, 11 and 17 when the newest JDK refuses them, installs multi-module Maven builds and doesn't blame the refactor for tests the original already failed (9 of 12 ready, up from 4 of 6); Kotlin Multiplatform builds use the JVM target (3 of 4 ready, up from 0 of 2); Composer falls back to source installs and to newer PHP lock files; secrets in config files become `${NAME}` placeholders instead of code; internal errors carry a reference; the benchmark grows to 76 repositories and runs on GitHub's runners with results as annotations |
 | v0.7.0 | Repo2Prod where you already work: an **MCP server** so Claude Code, Cursor and other coding agents can start runs, read the diagnosis and fetch the patch; **`/repo2prod rerun`** comments on its pull requests (maintainers only); **Sign in with GitHub**, so runs follow you across devices and the daily allowance rises to 30; a README badge per repository that always shows the latest run; an account and agent-setup panel on My runs; "Run again" now wakes a standalone worker straight away |
 | v0.6.0 | Big multi-language repositories no longer stall or freeze the website: each job runs in its own low-priority process, file walks skip dependency folders (analysis about 6x faster on a 50,000-file Python + JS + Go repository), clones stream progress and stop with a clear message when they stall, and quiet steps post "still working" lines; Node 24 installs no longer crash on small hosts ("Failed to reserve virtual memory for CodeRange"); a **What went wrong / Fix these first** panel with copyable error details and request IDs on server errors; Content-Security-Policy, HSTS and body-size limits; untrusted XML parsed with defusedxml; a security workflow (gitleaks, bandit, pip-audit, npm audit) that also runs weekly |

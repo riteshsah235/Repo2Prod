@@ -31,7 +31,8 @@ RESERVED_FIELDS = {
 NAME_HINTS: list[tuple[re.Pattern[str], list[Any]]] = [
     (
         re.compile(
-            r"^(?:x|y|a|b|n|k|i|j|num|number|count|size|value|amount|age|year|limit|steps?)$"
+            r"^(?:x|y|a|b|n|k|i|j|num|number|count|size|value|amount|age|year|limit|steps?|total|bill|"
+            r"price|cost|cents|qty|quantity|people|percent|percentage|score|width|height|index|days?|hours?|minutes?|seconds?)$"
         ),
         [3, 7],
     ),

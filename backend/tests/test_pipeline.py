@@ -10,6 +10,7 @@ from app.worker import Worker
 from tests.sample_repos import (
     FAKE_OPENAI_KEY,
     FAKE_STRIPE_KEY,
+    make_browser_repo,
     make_go_repo,
     make_java_repo,
     make_messy_repo,
@@ -118,6 +119,21 @@ def test_existing_node_server_is_hardened_in_place(tmp_path, isolated_settings):
     assert "process.env.OPENAI_API_KEY" in files["index.js"]
     assert "summarize" in files["repo2prod/golden.check.mjs"]
     assert '"node", "index.js"' in files["Dockerfile"].replace("[", "").replace("]", "")
+
+
+def test_browser_scripts_are_tested_with_a_stand_in_page(tmp_path, isolated_settings):
+    job = _run(make_browser_repo(tmp_path / "tips"), isolated_settings)
+    text = "\n".join(e.message for e in job.events)
+    assert "fails to load" not in text
+    assert "script.js is browser code" in text and "ui.mjs is browser code" in text
+    files = _files(isolated_settings, job)
+    golden = files["repo2prod/golden.check.mjs"]
+    assert "loadBrowser(new URL('../script.js', import.meta.url).href, 'script')" in golden
+    assert "loadBrowser(new URL('../ui.mjs', import.meta.url).href, 'page')" in golden
+    assert "tipAmount" in golden and "formatPrice" in golden and "splitBill" in golden
+    assert "service/browser.mjs" in files
+    sc = job.scorecard
+    assert sc.golden_tests_recorded >= 3 and sc.golden_tests_passed == sc.golden_tests_recorded
 
 
 def test_go_module_becomes_a_verified_service(tmp_path, isolated_settings):
