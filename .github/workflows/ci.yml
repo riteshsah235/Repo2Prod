@@ -165,9 +165,18 @@ jobs:
             && sbt --script-version'
       - name: C#, Dart, Elixir and Scala repos build and test inside the image
         run: |
-          docker exec r2p sh -c 'uv pip install --python /opt/venv/bin/python -q pytest \
-            && cd /app && python -m pytest -q -p no:cacheprovider tests/test_languages.py \
-              -k "csharp or dart or elixir or scala"'
+          set +e
+          docker exec r2p sh -c 'uv pip install --python /opt/venv/bin/python -q pytest httpx \
+            && cd /app && python -m pytest -q -p no:cacheprovider -rf --tb=short \
+              tests/test_languages.py -k "csharp or dart or elixir or scala"' > lang.txt 2>&1
+          code=$?
+          cat lang.txt
+          if [ $code -ne 0 ]; then
+            # Logs are not always downloadable; put the tail in an annotation too.
+            tail -n 60 lang.txt | sed 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}' | sed 's/^/::error title=Language tests in the image::/'
+            echo
+          fi
+          exit $code
       - name: Sandbox self-test under Docker's default security profile (basic tier)
         run: docker exec r2p python -m app.sandbox.selftest --no-network
       - name: Sandbox self-test with the standalone worker's settings (namespace tier, required)
