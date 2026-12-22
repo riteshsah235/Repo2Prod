@@ -27,7 +27,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /usr/local/bin/
 # PHP and Elixir adapters.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates build-essential cmake \
-      ruby ruby-bundler php-cli php-mbstring php-xml php-curl php-zip unzip \
+      ruby ruby-dev ruby-bundler libyaml-dev libffi-dev libssl-dev zlib1g-dev php-cli php-mbstring php-xml php-curl php-zip unzip \
       erlang-nox erlang-dev \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /var/lib/sandbox --shell /usr/sbin/nologin sandbox
@@ -94,6 +94,9 @@ ENV UV_COMPILE_BYTECODE=1 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
     PATH=/opt/venv/bin:/usr/local/go/bin:/opt/java/openjdk/bin:/usr/local/cargo/bin:$PATH \
     PYTHONUNBUFFERED=1
+
+# The slim Rust image has no rustfmt or clippy; the Rust adapter's format gate needs rustfmt.
+RUN rustup component add rustfmt clippy && cargo fmt --version
 
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./

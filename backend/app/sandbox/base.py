@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+import signal
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -26,7 +27,19 @@ class CommandResult:
 
     def tail(self, chars: int = 3000) -> str:
         text = (self.stdout + ("\n" + self.stderr if self.stderr else "")).strip()
-        return text[-chars:]
+        return text[-chars:] if text else self.silent_failure()
+
+    def silent_failure(self) -> str:
+        """Say how a command that printed nothing ended, so a failure is never blank."""
+        if self.timed_out:
+            return f"(no output: stopped after {self.duration_s:.0f}s, the time limit)"
+        if self.returncode == 0:
+            return ""
+        how = f"exit code {self.returncode}"
+        number = self.returncode - 128 if self.returncode > 128 else -self.returncode
+        if number in {s.value for s in signal.Signals}:
+            how += f", killed by {signal.Signals(number).name}"
+        return f"(no output: {how})"
 
 
 class Sandbox(Protocol):

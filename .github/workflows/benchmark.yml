@@ -135,7 +135,10 @@ jobs:
           BASIC_SOCKETS: ${{ inputs.basic_sockets }}
         run: |
           docker run -d --name r2p --entrypoint sleep repo2prod infinity
-          args=(--jobs 2)
+          # One job at a time, as on the live site: without a PID namespace the basic sandbox
+          # clears every leftover process of the sandbox user after each command, which would
+          # kill a second job's commands.
+          args=(--jobs 1)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           docker exec -e SANDBOX_ALLOW_WEAK_ISOLATION=true -e SANDBOX_SHARED_CACHE=true \
             -e SANDBOX_BASIC_SOCKETS="$BASIC_SOCKETS" \
