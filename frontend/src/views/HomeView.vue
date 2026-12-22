@@ -10,7 +10,7 @@ const languages = ref([
   { name: 'Python + Jupyter', status: 'stable', detail: 'FastAPI service, pytest' },
   { name: 'JavaScript / TypeScript', status: 'stable', detail: 'node:http service, node:test' },
   { name: 'Go', status: 'stable', detail: 'net/http service, go test' },
-  { name: 'Java', status: 'beta', detail: 'JDK HttpServer, JUnit 5, Maven' },
+  { name: 'Java', status: 'stable', detail: 'JDK HttpServer, JUnit 5, Maven' },
   { name: 'Rust', status: 'stable', detail: 'std-only HTTP service, cargo test' },
   { name: 'Ruby', status: 'stable', detail: 'stdlib HTTP service, minitest' },
   { name: 'PHP', status: 'stable', detail: 'built-in router, FrankenPHP image' },

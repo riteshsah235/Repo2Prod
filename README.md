@@ -29,8 +29,7 @@ everything in an API with a Dockerfile, CI and a free deploy file, and only call
 ready when hard checks pass.
 
 Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust,
-Ruby and PHP are stable, measured on a benchmark of real public repositories; Java gets the
-full treatment in beta (75% ready); C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
+Ruby, PHP and Java are stable, measured on a benchmark of real public repositories; C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
 booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
@@ -293,7 +292,7 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | Python + Jupyter | **Stable** | FastAPI, typed schemas | pytest + pytest-cov |
 | JavaScript / TypeScript | **Stable** | `node:http`, no dependencies (Node 22.18+, Node 24 in the image) | `node:test`, built-in coverage |
 | Go | **Stable** | `net/http` in `cmd/service`, distroless image | `go test`, `-coverpkg` |
-| Java | **Beta** | JDK `HttpServer` (Java 21; JDK 8, 11 and 17 for older builds) | JUnit 5 + JaCoCo, Maven |
+| Java | **Stable** | JDK `HttpServer` (Java 21; JDK 8, 11 and 17 for older builds) | JUnit 5 + JaCoCo, Maven |
 | Rust | **Stable** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
 | Ruby | **Stable** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
 | PHP | **Stable** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
@@ -330,7 +329,7 @@ failing gates and the reason for each draft are in
 | Rust | 4 | 4 | 100% | Stable |
 | Ruby | 5 | 5 | 100% | Stable |
 | PHP | 13 | 12 | 92% | Stable |
-| Java | 12 | 9 | 75% | Beta |
+| Java | 12 | 10 | 83% | Stable |
 | Kotlin | 4 | 3 | 75% | Build |
 | Mixed repositories | 2 | 1 | 50% | Beta |
 
@@ -798,8 +797,7 @@ server error with its request ID.
 
 ## Roadmap
 
-- Move Java, Kotlin and mixed repositories to stable: sibling modules in the generated Maven
-  Dockerfile, more benchmark repositories
+- Move Kotlin and mixed repositories to stable: more benchmark repositories
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - One-click App install from the run page
@@ -813,7 +811,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
-| v0.8.6 | Java multi-module Maven projects (gson-style: a parent pom with modules) now get a working Dockerfile: every module is installed so siblings resolve each other, and all module jars plus their runtime dependencies go on one classpath, instead of copying a root `target/classes` that does not exist |
+| v0.8.6 | Java multi-module Maven projects (gson-style: a parent pom with modules) now get a working Dockerfile: every module is installed so siblings resolve each other, and all module jars plus their runtime dependencies go on one classpath, instead of copying a root `target/classes` that does not exist. **Java is stable**: 10 of 12 real repositories ready on GitHub's runners (gson now passes); the other two are javapoet, whose Error Prone setup needs the JDK 9 compiler, and 4 network tests in jsoup |
 | v0.8.5 | Faster wake-up on Render's free plan: migrations run inside the server process instead of a second Python start-up, front-end assets carry year-long immutable caching and pages revalidate, and the README explains the 503 Render shows while a sleeping service wakes and how to keep it awake with a free uptime monitor. The Release workflow now reports why a release fails instead of stopping silently |
 | v0.8.4 | Fewer false Drafts on the live site: on hosts whose sandbox blocks network sockets (Render's free plan), the boot check is now reported as "not checked" instead of failing every web service; Elixir moves to 1.20, which still builds when the sandbox blocks loopback sockets (Debian's 1.18 refused to). CI now runs a C#, Dart, Elixir and Scala project through the production image with Render's sandbox settings |
 | v0.8.3 | No more "toolchain not found" for C#, Dart, Elixir and Scala: the image now carries the .NET SDK, Dart, Elixir with Erlang/OTP and sbt, so those repos are built, tested and booted on the live site. Sandbox fixes found on the way: NuGet's first-run mutex, .NET's W^X file mapping hitting the file-size limit, sbt's home folder and Unix socket path, Dart's output folder and Elixir projects without dependencies. Older .NET targets (net6.0, net8.0) run on the newest runtime. CI builds and tests a repo of each of these languages inside the production image |

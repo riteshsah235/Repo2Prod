@@ -2,9 +2,9 @@
 
 76 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
 
-## Summary (v0.8.0)
+## Summary (v0.8.6)
 
-Java, Kotlin, PHP and mixed repositories were measured on GitHub's own runners (Benchmark workflow, 2026-12-18), which have Docker, so the Dockerfile build gate runs too. The other languages come from the v0.5.0 run on the benchmark machine.
+Java, Kotlin, PHP and mixed repositories were measured on GitHub's own runners (Benchmark workflow, 2026-12-22 for Java, Kotlin and mixed; 2026-12-18 for PHP), which have Docker, so the Dockerfile build gate runs too. The other languages come from the v0.5.0 run on the benchmark machine.
 
 | Language | Repos | READY | DRAFT | Crashed | Pass rate | Status |
 |---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@ Java, Kotlin, PHP and mixed repositories were measured on GitHub's own runners (
 | Rust | 4 | 4 | 0 | 0 | 100% | stable |
 | Ruby | 5 | 5 | 0 | 0 | 100% | stable |
 | PHP | 13 | 12 | 1 | 0 | 92% | **stable (new in v0.8.0)** |
-| Java | 12 | 9 | 3 | 0 | 75% | beta |
+| Java | 12 | 10 | 2 | 0 | 83% | **stable (new in v0.8.6)** |
 | Kotlin | 4 | 3 | 1 | 0 | 75% | beta |
 | Mixed | 2 | 1 | 1 | 0 | 50% | beta |
 
@@ -26,7 +26,6 @@ No repository crashed in the final runs.
 |---|---|---|---|
 | [slimphp/Slim-Skeleton](https://github.com/slimphp/Slim-Skeleton) | PHP | boot | the boot check saw `GET / -> 500` although the server log shows 200 for `/`; not yet explained |
 | [square/javapoet](https://github.com/square/javapoet) | Java | build | its Error Prone compiler setup needs the javac of JDK 9 (`cannot access java.io.IOException` on every newer JDK) |
-| [google/gson](https://github.com/google/gson) | Java | docker | multi-module build: all tests pass, but the generated Dockerfile does not yet install sibling modules before packaging |
 | [jhy/jsoup](https://github.com/jhy/jsoup) | Java | tests | 2646 of 2650 tests pass; the 4 failures look like network tests (the runner's sandbox has no hardware network interface); on the benchmark machine they count as already failing and it is READY |
 | [Kotlin/kotlinx-cli](https://github.com/Kotlin/kotlinx-cli) | Kotlin | tests, docker | its build plugin comes from JetBrains Space, which no longer serves it |
 | [Shashwatology/Tayo](https://github.com/Shashwatology/Tayo) | Mixed | docker | every gate passes except the repository's own Dockerfile, whose `playwright install --with-deps chromium` step fails |
@@ -52,7 +51,6 @@ No repository crashed in the final runs.
 | [apache/commons-codec](https://github.com/apache/commons-codec) | Java | READY |  | 145.7s |  |
 | [apache/commons-csv](https://github.com/apache/commons-csv) | Java | READY |  | 115.7s |  |
 | [heroku/java-getting-started](https://github.com/heroku/java-getting-started) | Java | READY |  | 80.9s |  |
-| [google/gson](https://github.com/google/gson) | Java | DRAFT | tests | 145.4s | multi-module build; all 5011 tests pass, but the R8 shrinker test module needs dl.google.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
 | [michaelbull/kotlin-retry](https://github.com/michaelbull/kotlin-retry) | Kotlin | READY |  | 218.7s |  |
 | [square/kotlinpoet](https://github.com/square/kotlinpoet) | Kotlin | READY |  | 308.2s |  |
 | [guzzle/psr7](https://github.com/guzzle/psr7) | PHP | DRAFT | tests | 499.8s | same phpstan download block as Slim-Skeleton |
