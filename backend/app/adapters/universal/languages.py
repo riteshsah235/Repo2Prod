@@ -867,7 +867,9 @@ class DartAdapter(ProfileAdapter):
         )
 
     def test_cmd(self, ctx):
-        return [self._tool(), "test"]
+        budget = ctx.settings.sandbox_total_memory_mb
+        # Each test isolate is a separate VM heap: one at a time on small hosts (Render free).
+        return [self._tool(), "test", *(["--concurrency=1"] if 0 < budget < 1024 else [])]
 
     def count_tests(self, output: str):
         m = re.findall(

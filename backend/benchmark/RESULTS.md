@@ -1,22 +1,32 @@
 # Real-repo benchmark
 
-76 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
+102 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
 
-## Summary (v0.8.6)
+## Summary (v0.9.0)
 
-Java, Kotlin, PHP and mixed repositories were measured on GitHub's own runners (Benchmark workflow, 2026-12-22 for Java, Kotlin and mixed; 2026-12-18 for PHP), which have Docker, so the Dockerfile build gate runs too. The other languages come from the v0.5.0 run on the benchmark machine.
+v0.9.0 re-ran the languages in the **live site's own sandbox mode**: the basic tier (no namespaces, as on Render) with `SANDBOX_BASIC_SOCKETS=true`, one job at a time (2026-12-22/23). Java comes from GitHub's runners (v0.8.6), because the benchmark machine is rate-limited by Maven Central. Kotlin, C#, Scala, Swift and Elixir are pinned but not yet measured: they need the in-image benchmark on GitHub's runners.
 
 | Language | Repos | READY | DRAFT | Crashed | Pass rate | Status |
 |---|---|---|---|---|---|---|
-| Python | 16 | 13 | 3 | 0 | 81% | stable |
+| Python | 16 | 14 | 2 | 0 | 88% | stable |
 | JavaScript / TypeScript | 12 | 11 | 1 | 0 | 92% | stable |
 | Go | 8 | 8 | 0 | 0 | 100% | stable |
 | Rust | 4 | 4 | 0 | 0 | 100% | stable |
 | Ruby | 5 | 5 | 0 | 0 | 100% | stable |
-| PHP | 13 | 12 | 1 | 0 | 92% | **stable (new in v0.8.0)** |
-| Java | 12 | 10 | 2 | 0 | 83% | **stable (new in v0.8.6)** |
-| Kotlin | 4 | 3 | 1 | 0 | 75% | beta |
-| Mixed | 2 | 1 | 1 | 0 | 50% | beta |
+| PHP | 13 | 12 | 1 | 0 | 92% | stable |
+| Java | 12 | 10 | 2 | 0 | 83% | stable |
+| Mixed | 5 | 4 | 1 | 0 | 80% | **stable (new in v0.9.0)** |
+| Dart | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
+| C/C++ | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
+| Kotlin | 6 | | | | not measured | build |
+| C# | 4 | | | | not measured | build |
+| Scala | 2 | | | | not measured | build |
+| Swift | 3 | | | | not measured | build |
+| Elixir | 4 | | | | not measured | build |
+
+With sockets blocked in the basic tier (`SANDBOX_BASIC_SOCKETS=false`), JavaScript and Go library runs open as drafts, because their generated service tests start a local server: expressjs/cors, lukeed/dequal and joho/godotenv were DRAFT without it and READY with it.
+
+Under Render's free-plan limits (`SANDBOX_TOTAL_MEMORY_MB=300`, 128 processes) a sample of Python, JavaScript, Go, Ruby, PHP, C and mixed repositories stayed READY; Rust (dtolnay/itoa, dtolnay/anyhow) and Dart (dart-lang/path, google/quiver-dart) stopped at the memory limit even one crate or test file at a time.
 
 No repository crashed in the final runs.
 
@@ -24,11 +34,10 @@ No repository crashed in the final runs.
 
 | Repo | Language | Failing gates | Why |
 |---|---|---|---|
-| [slimphp/Slim-Skeleton](https://github.com/slimphp/Slim-Skeleton) | PHP | boot | the boot check saw `GET / -> 500` although the server log shows 200 for `/`; not yet explained |
 | [square/javapoet](https://github.com/square/javapoet) | Java | build | its Error Prone compiler setup needs the javac of JDK 9 (`cannot access java.io.IOException` on every newer JDK) |
 | [jhy/jsoup](https://github.com/jhy/jsoup) | Java | tests | 2646 of 2650 tests pass; the 4 failures look like network tests (the runner's sandbox has no hardware network interface); on the benchmark machine they count as already failing and it is READY |
 | [Kotlin/kotlinx-cli](https://github.com/Kotlin/kotlinx-cli) | Kotlin | tests, docker | its build plugin comes from JetBrains Space, which no longer serves it |
-| [Shashwatology/Tayo](https://github.com/Shashwatology/Tayo) | Mixed | docker | every gate passes except the repository's own Dockerfile, whose `playwright install --with-deps chromium` step fails |
+| [tiangolo/full-stack-fastapi-template](https://github.com/tiangolo/full-stack-fastapi-template) | Mixed | pytest, existing tests | the backend's tests import the built frontend (`backend/app/frontend`), and the frontend's Playwright tests need the backend running |
 
 ## Every repo: Java, Kotlin, PHP and mixed (benchmark machine, before the runner pass)
 

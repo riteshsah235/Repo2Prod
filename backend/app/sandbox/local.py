@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import pwd
+import re
 import shutil
 import signal
 import subprocess
@@ -83,6 +84,16 @@ def _java_options(relay: str | None, tmpdir: str) -> str:
             "-Dhttp.nonProxyHosts=localhost|127.0.0.1",
         ]
     return " ".join(opts)
+
+
+JVM_BANNER = re.compile(
+    r"^Picked up (?:JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS):.*\n?", re.M
+)
+
+
+def _drop_jvm_banner(text: str) -> str:
+    """Every JVM repeats the options the sandbox injected; they hide the real error."""
+    return JVM_BANNER.sub("", text) if "Picked up" in text else text
 
 
 MAVEN_PROXY_SETTINGS = """<settings><proxies>
@@ -420,6 +431,9 @@ class LocalSandbox:
         if budget:
             # Let V8 collect garbage before the job's memory cap kills it.
             env["NODE_OPTIONS"] = f"--max-old-space-size={max(96, budget * 3 // 5)}"
+            if budget < 1024:
+                # Parallel compilers multiply memory: one job at a time on small hosts.
+                env.update(CARGO_BUILD_JOBS="1", MAKEFLAGS="-j1", CMAKE_BUILD_PARALLEL_LEVEL="1")
         if extra:
             extra = dict(extra)
             if "NODE_OPTIONS" in extra and "NODE_OPTIONS" in env:  # keep the memory setting
@@ -538,8 +552,8 @@ class LocalSandbox:
         return CommandResult(
             command=command,
             returncode=-9 if killed_for else proc.returncode,
-            stdout=out.text(),
-            stderr=stderr,
+            stdout=_drop_jvm_banner(out.text()),
+            stderr=_drop_jvm_banner(stderr),
             timed_out=killed_for == "timeout",
             duration_s=round(time.monotonic() - start, 2),
         )

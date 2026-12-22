@@ -189,11 +189,16 @@ LANGUAGES = [
     {"name": "PHP", "status": "stable", "detail": "built-in router, FrankenPHP image"},
     {
         "name": "Mixed repos",
-        "status": "beta",
+        "status": "stable",
         "detail": "one adapter per folder, docker compose",
     },
     {
-        "name": "C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++",
+        "name": "Dart, C/C++",
+        "status": "stable",
+        "detail": "build, test, boot, Dockerfile and CI",
+    },
+    {
+        "name": "C#, Kotlin, Scala, Swift, Elixir",
         "status": "build",
         "detail": "build, test, boot, Dockerfile and CI",
     },

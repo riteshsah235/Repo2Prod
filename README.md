@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.8.6-d7361f)
+![Version](https://img.shields.io/badge/version-0.9.0-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -29,7 +29,8 @@ everything in an API with a Dockerfile, CI and a free deploy file, and only call
 ready when hard checks pass.
 
 Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust,
-Ruby, PHP and Java are stable, measured on a benchmark of real public repositories; C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested,
+Ruby, PHP, Java, Dart, C/C++ and mixed repositories are stable, measured on a benchmark of real
+public repositories; C#, Kotlin, Scala, Swift and Elixir are built, tested,
 booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
@@ -194,7 +195,7 @@ system setting and can be switched from the top bar.
   cannot poison another's dependencies
 - A sandbox launcher with namespaces, seccomp, Landlock, an egress allowlist and resource
   limits, plus a selftest that attacks it from the inside
-- A benchmark of 76 pinned public repositories that decides when a language is stable
+- A benchmark of 102 pinned public repositories that decides when a language is stable
 
 ## How it works
 
@@ -296,8 +297,9 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | Rust | **Stable** | Standard-library HTTP service in `src/bin`, distroless image | Golden integration tests, `cargo test` |
 | Ruby | **Stable** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
 | PHP | **Stable** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
-| Mixed repositories | **Beta** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
-| C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++ | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
+| Mixed repositories | **Stable** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
+| Dart, C/C++ | **Stable** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
+| C#, Kotlin, Scala, Swift, Elixir | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
 | Static sites | **Any** | Unprivileged nginx on `$PORT` with `/health` | Link check, boot check |
 | Repos with a Dockerfile | **Any** | Your Dockerfile, with CI that builds it | Dockerfile basics |
 | Every other language | Report | Starter Dockerfile, CI and readiness report | Not generated |
@@ -315,7 +317,7 @@ Every adapter works in one of these modes, shown on the run page:
 ### Benchmark
 
 A language is **stable** when at least 80% of its repositories in the real-repo benchmark open
-a ready pull request and none crash. The benchmark runs 76 pinned public repositories through
+a ready pull request and none crash. The benchmark runs 102 pinned public repositories through
 the full pipeline in the production sandbox (`python scripts/benchmark.py`, or the Benchmark
 workflow on GitHub's runners, which also builds every Dockerfile); every repo, its
 failing gates and the reason for each draft are in
@@ -323,20 +325,34 @@ failing gates and the reason for each draft are in
 
 | Language | Repos | Ready | Pass rate | Status |
 | --- | --- | --- | --- | --- |
-| Python + Jupyter | 16 | 13 | 81% | Stable |
+| Python + Jupyter | 16 | 14 | 88% | Stable |
 | JavaScript / TypeScript | 12 | 11 | 92% | Stable |
 | Go | 8 | 8 | 100% | Stable |
 | Rust | 4 | 4 | 100% | Stable |
 | Ruby | 5 | 5 | 100% | Stable |
 | PHP | 13 | 12 | 92% | Stable |
 | Java | 12 | 10 | 83% | Stable |
-| Kotlin | 4 | 3 | 75% | Build |
-| Mixed repositories | 2 | 1 | 50% | Beta |
+| Mixed repositories | 5 | 4 | 80% | Stable |
+| Dart | 4 | 4 | 100% | Stable |
+| C/C++ | 4 | 4 | 100% | Stable |
+| Kotlin | 6 | not yet measured | | Build |
+| C#, Scala, Swift, Elixir | 13 | not yet measured | | Build |
 
-No run crashed: every draft finished with a report that names the failing gate. Java, Kotlin,
-PHP and mixed repositories were measured on GitHub's runners in v0.8.0. The remaining drafts
-come mostly from the repositories themselves (a dead JetBrains Space plugin repository, a
-JDK 9-only compiler setup, a Dockerfile step that fails); the results page lists each one.
+No run crashed: every draft finished with a report that names the failing gate. In v0.9.0
+Python, JavaScript / TypeScript, Go, Rust, Ruby, PHP, Dart, C/C++ and mixed repositories were
+run in the **live site's own sandbox mode** (basic tier with `SANDBOX_BASIC_SOCKETS=true`, one
+job at a time): Python 14/16, JavaScript / TypeScript 11/12, Go 8/8, Rust 4/4, Ruby 5/5, PHP
+12/13, mixed 4/5, Dart 4/4, C/C++ 4/4. Java's figure comes from GitHub's runners (v0.8.6).
+Kotlin, C#, Scala, Swift and Elixir have pinned repositories but have not been measured yet:
+the in-image benchmark (`in_image` in the Benchmark workflow) needs GitHub Actions minutes.
+The remaining drafts come mostly from the repositories themselves (a dead JetBrains Space
+plugin repository, a JDK 9-only compiler setup, a template whose tests need its built
+frontend).
+
+**On a small host the language matters.** With Render's free-plan limits (about 300 MB for a
+job), Python, JavaScript / TypeScript, Go, Ruby, PHP, C/C++ and small mixed repositories fit;
+Rust and Dart builds and every JVM, .NET or Swift build need more memory and run on the
+standalone worker ([docs/WORKER.md](docs/WORKER.md)).
 
 ## Tech stack
 
@@ -347,7 +363,7 @@ JDK 9-only compiler setup, a Dockerfile step that fails); the results page lists
 | Queue | Postgres `SELECT ... FOR UPDATE SKIP LOCKED`, heartbeats, reaper |
 | Live updates | Server-Sent Events with `Last-Event-ID` replay |
 | Analysis | Python `ast`, radon, ruff, pytest + pytest-cov, uv, lizard (complexity for other languages) |
-| Language toolchains | Node.js 22, Go 1.24, Java 21 + Maven + Gradle, Rust, Ruby, PHP + Composer, GCC + CMake, and optionally the .NET SDK, each used only by its adapter |
+| Language toolchains | Node.js 24, Go, JDK 21 (plus 8, 11 and 17) with Maven and Gradle, Rust with rustfmt, Ruby, PHP + Composer, GCC + CMake, .NET, Dart, Elixir/Erlang, sbt and Swift, each used only by its adapter |
 | Sandbox | Subprocess with rlimits and an unprivileged user, or Docker with `--network none` |
 | LLM (optional) | Anthropic SDK: Claude Opus 5.5 for healing, Claude Haiku 5.5 for prose |
 | GitHub | GitHub App (installation tokens) or a personal access token |
@@ -428,8 +444,8 @@ Browser (Vue SPA)                     One container
 - **Postgres does three jobs.** It stores data, acts as the queue, and keeps the event log.
   Each progress line is a row with a per-job sequence number, so the SSE stream can replay
   from any point and never shows a line twice.
-- **Bounded by design.** Each run has a 15-minute time budget, a 5-minute step timeout,
-  at most 3 healing attempts, and per-run LLM caps of $1.50 and 2M tokens.
+- **Bounded by design.** Each run has a time budget (60 minutes by default, 25 on Render's free
+  plan), a per-step timeout, at most 3 healing attempts, and per-run LLM caps of $1.50 and 2M tokens.
 
 ## API reference
 
@@ -603,7 +619,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (134 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Backend (138 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
 | Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
@@ -631,8 +647,11 @@ Everything runs on free tiers:
 Notes:
 
 - Migrations run automatically when the container starts.
-- Render's free plan has no Linux namespaces, so jobs there get only the basic sandbox and
-  cannot reach Ready. The standalone worker runs them with the full sandbox and about 20
+- Render's free plan has no Linux namespaces, so jobs there get only the basic sandbox: no
+  private network, and no 127.0.0.1 unless `SANDBOX_BASIC_SOCKETS=true`. Without it, the
+  generated tests of JavaScript, Go and other services (which start a local server) and every
+  Gradle, sbt, Dart, Swift and Mix build fail, so those runs open as drafts. With it, builds and
+  tests use the host network, as installs already do there. The standalone worker runs them with the full sandbox and about 20
   times the CPU. The API wakes it when a job is queued, so between jobs nothing polls the
   database and Neon can suspend. For a quick trial, `EMBEDDED_WORKER=true` with
   `SANDBOX_ALLOW_WEAK_ISOLATION=true` runs everything on Render.
@@ -647,11 +666,12 @@ Notes:
   hashed front-end assets are cached by browsers for a year, so repeat visits load only the
   page itself.
 - Use Postgres in production. Render's free disk is wiped on every restart.
-- The image carries the toolchains for every built-in adapter except Swift and Flutter:
-  Node, Go, four JDKs with Maven and Gradle, Rust, Ruby, PHP with Composer, C/C++, the .NET
-  SDK, Dart, Elixir 1.20 with Erlang/OTP, and sbt for Scala. The .NET SDK adds about 700 MB; build
-  without it with `docker build --build-arg WITH_DOTNET=false .`, and C# repos then open as a
-  draft that CI verifies.
+- The image carries the toolchains for every built-in adapter except Flutter:
+  Node, Go, four JDKs with Maven and Gradle, Rust with rustfmt and clippy, Ruby with headers for
+  native gems, PHP with Composer, C/C++, the .NET SDK, Dart, Elixir 1.20 with Erlang/OTP, sbt for
+  Scala and Swift. The .NET SDK adds about 700 MB and Swift about 1 GB; build without them with
+  `--build-arg WITH_DOTNET=false` or `--build-arg WITH_SWIFT=false`, and those repos then open
+  as a draft that CI verifies.
 
 ### Configuration
 
@@ -669,6 +689,7 @@ comments.
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for sandboxed commands |
 | `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse to run without them) or `basic` |
 | `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier when namespaces are unavailable |
+| `SANDBOX_BASIC_SOCKETS` | `false` | Basic tier: let builds, tests and boot checks use the host network (127.0.0.1). Needed for JS/Go service tests and Gradle, sbt, Dart, Swift and Mix; installs there already have the network |
 | `SANDBOX_MEMORY_MB` / `SANDBOX_TOTAL_MEMORY_MB` | `4096` / no cap | Address space per process (never below 2048: Node 24 reserves ~560 MB before it starts, Next.js builds need about 4 GB) and resident memory for the whole job, which is the real cap on small hosts |
 | `SANDBOX_DISK_MB` / `SANDBOX_MAX_PROCESSES` | `10240` / `2048` | Disk quota and process limit (threads count) for the sandbox user |
 | `SANDBOX_EGRESS_ALLOW` | built-in registries | Extra hosts installs may reach (comma-separated) |
@@ -778,14 +799,14 @@ server error with its request ID.
 - Browser JavaScript runs against a stand-in page: DOM calls return empty placeholders and
   event handlers never fire, so only functions with plain inputs and outputs are checked
   meaningfully; the page itself is not rendered.
-- Library mode covers functions that take and return JSON-friendly values. Java is still in
-  beta: multi-module Maven builds pass their tests but the generated Dockerfile can miss
-  sibling modules. Rust wraps library crates only
+- Library mode covers functions that take and return JSON-friendly values. Rust wraps library
+  crates only
   (`src/lib.rs`), and generic functions and methods are listed instead of wrapped.
 - C#, Kotlin, Scala, Swift, Elixir, Dart and C/C++ are built, tested and containerised, but
   their functions are not wrapped and no golden tests are recorded. A worker without the
-  toolchain (the default image has no Swift or Flutter) opens a draft that
-  CI verifies.
+  toolchain (the default image has no Flutter) opens a draft that CI verifies.
+- On Render's free plan a job has about 300 MB: Rust and Dart builds and JVM, .NET and Swift
+  builds stop at the memory limit there; run them on the standalone worker.
 - Starter Dockerfiles for languages without an adapter are not run; check their entry point.
 - Mixed repositories are split by top-level folder; a language nested deeper inside another
   part is treated as part of it.
@@ -797,7 +818,7 @@ server error with its request ID.
 
 ## Roadmap
 
-- Move Kotlin and mixed repositories to stable: more benchmark repositories
+- Measure Kotlin, C#, Scala, Swift and Elixir in the production image and promote them
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - One-click App install from the run page
@@ -811,6 +832,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.9.0 | Stable on the live site, not only on test machines: every language was re-run inside the live site's own sandbox mode, which showed what the runner benchmark hid. New `SANDBOX_BASIC_SOCKETS` setting for hosts without namespaces (Render), without which JavaScript and Go service tests, Gradle, sbt, Dart, Swift and Mix cannot use 127.0.0.1. **Mixed repositories, Dart and C/C++ are stable** (4/5, 4/4, 4/4); Python 14/16, JavaScript 11/12, Go 8/8, Rust 4/4, Ruby 5/5, PHP 12/13 in that mode. Swift joins the image; rustfmt, clippy and Ruby headers fix every Rust format gate and native gems; React apps with JSX in `.js`, webpack 4 builds on Node 24, Python extras (`pydantic[email]`) and projects that need a newer Python (3.14) now work; failures that print nothing say how they ended; non-UTF-8 output no longer crashes a run; small hosts build one crate or test file at a time. The benchmark grows to 102 repositories with C#, Scala, Swift, Elixir, Dart and C/C++, and can run inside the production image. All-rights-reserved licence |
 | v0.8.6 | Java multi-module Maven projects (gson-style: a parent pom with modules) now get a working Dockerfile: every module is installed so siblings resolve each other, and all module jars plus their runtime dependencies go on one classpath, instead of copying a root `target/classes` that does not exist. **Java is stable**: 10 of 12 real repositories ready on GitHub's runners (gson now passes); the other two are javapoet, whose Error Prone setup needs the JDK 9 compiler, and 4 network tests in jsoup |
 | v0.8.5 | Faster wake-up on Render's free plan: migrations run inside the server process instead of a second Python start-up, front-end assets carry year-long immutable caching and pages revalidate, and the README explains the 503 Render shows while a sleeping service wakes and how to keep it awake with a free uptime monitor. The Release workflow now reports why a release fails instead of stopping silently |
 | v0.8.4 | Fewer false Drafts on the live site: on hosts whose sandbox blocks network sockets (Render's free plan), the boot check is now reported as "not checked" instead of failing every web service; Elixir moves to 1.20, which still builds when the sandbox blocks loopback sockets (Debian's 1.18 refused to). CI now runs a C#, Dart, Elixir and Scala project through the production image with Render's sandbox settings |

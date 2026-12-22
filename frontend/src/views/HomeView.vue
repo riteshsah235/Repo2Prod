@@ -14,8 +14,9 @@ const languages = ref([
   { name: 'Rust', status: 'stable', detail: 'std-only HTTP service, cargo test' },
   { name: 'Ruby', status: 'stable', detail: 'stdlib HTTP service, minitest' },
   { name: 'PHP', status: 'stable', detail: 'built-in router, FrankenPHP image' },
-  { name: 'Mixed repos', status: 'beta', detail: 'one adapter per folder, docker compose' },
-  { name: 'C#, Kotlin, Scala, Swift, Elixir, Dart, C/C++', status: 'build', detail: 'build, test, boot, Dockerfile and CI' },
+  { name: 'Mixed repos', status: 'stable', detail: 'one adapter per folder, docker compose' },
+  { name: 'Dart, C/C++', status: 'stable', detail: 'build, test, boot, Dockerfile and CI' },
+  { name: 'C#, Kotlin, Scala, Swift, Elixir', status: 'build', detail: 'build, test, boot, Dockerfile and CI' },
   { name: 'Static sites, any Dockerfile, every other language', status: 'any', detail: 'nginx image, CI, or a starter Dockerfile and report' },
 ])
 const STATUS_TONE = { stable: 'text-green', beta: 'text-blue', build: 'text-mustard', any: 'text-ink-2', report: 'text-ink-2' }

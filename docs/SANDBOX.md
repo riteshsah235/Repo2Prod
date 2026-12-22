@@ -12,7 +12,7 @@ command and then replaces itself with it.
 
 | Area | With namespaces (normal) | Basic tier (host forbids namespaces) |
 | --- | --- | --- |
-| Network, tests and boot checks | A private network namespace with only `127.0.0.1`. No route out, no DNS | IP sockets refused by seccomp, so local test servers and boot checks fail (the run opens as a draft) |
+| Network, tests and boot checks | A private network namespace with only `127.0.0.1`. No route out, no DNS | IP sockets refused by seccomp, so local test servers and boot checks fail (the run opens as a draft); with `SANDBOX_BASIC_SOCKETS=true` the host network instead, as for installs |
 | Network, installs | Only HTTPS to the package-registry allowlist, through a relay to the server's egress proxy. Everything else gets `403` | The host network: **not contained** |
 | User | Unprivileged `sandbox` user; in the user-namespace variant no host root exists inside at all | Unprivileged `sandbox` user |
 | Files | A private view: the server's data directory, other jobs, the app source, `/etc/secrets`, home directories and `.env` files are replaced by empty mounts; `/tmp` is the job's own | Landlock: the same paths unreadable, writes only inside the job's workspace |
@@ -110,6 +110,7 @@ see [WORKER.md](WORKER.md).
 | `SANDBOX_RUN_AS_USER` | empty (`sandbox` in the image) | Unprivileged user for job commands; the server must run as root to switch to it |
 | `SANDBOX_ISOLATION` | `auto` | `auto`, `namespaces` (refuse without) or `basic` |
 | `SANDBOX_ALLOW_WEAK_ISOLATION` | `false` | Production: accept the basic tier |
+| `SANDBOX_BASIC_SOCKETS` | `false` | Basic tier: allow IP sockets for builds, tests and boot checks (127.0.0.1 has no other way in); the selftest then reports outbound access as a warning |
 | `SANDBOX_MEMORY_MB` | `4096` | Writable memory per process (V8 counts reserved address space, so Next.js builds need about 4 GB) |
 | `SANDBOX_TOTAL_MEMORY_MB` | `0` (off) | Resident memory of all sandbox processes together |
 | `SANDBOX_MAX_PROCESSES` | `2048` | Processes and threads of the sandbox user |
