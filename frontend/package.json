@@ -1,6 +1,7 @@
 {
   "name": "repo2prod-frontend",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.8.6",
   "type": "module",
   "scripts": {

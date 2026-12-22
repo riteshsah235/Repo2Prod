@@ -12,7 +12,7 @@ tested, containerized HTTP service, and proves the refactor did not change what 
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
 ![Hosting](https://img.shields.io/badge/hosting-%240%20free%20tier-0a7a52)
-![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
+[![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](LICENSE)
 
 **Live:** [repo2prod.onrender.com](https://repo2prod.onrender.com)
 
