@@ -84,6 +84,20 @@ def test_basic_tier_blocks_ip_and_protects_the_server(production):
     assert report["secure"], _failed(report)
 
 
+def test_basic_tier_sockets_are_a_visible_choice(production):
+    production.sandbox_isolation = "basic"
+    production.sandbox_allow_weak_isolation = True
+    production.sandbox_basic_sockets = True
+    box = LocalSandbox(production)
+    assert box.has_loopback and "host network" in box.describe()["network"]
+    report = run_selftest(production, network=False)
+    checks = {c["check"]: c for c in report["checks"]}
+    assert checks["loopback"]["passed"]  # Gradle, Dart, Swift and boot checks need it
+    assert not checks["outbound_tcp"]["critical"]  # reported as a warning, not hidden
+    assert "SANDBOX_BASIC_SOCKETS" in checks["outbound_tcp"]["meaning"]
+    assert checks["data_dir_canary"]["passed"] and checks["server_env"]["passed"]
+
+
 def test_production_refuses_basic_tier_without_opt_in(production):
     from app.sandbox import sandbox_status
 

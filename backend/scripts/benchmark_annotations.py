@@ -23,6 +23,8 @@ for path in sorted(pathlib.Path("benchmark/results").glob("*.json")):
             line for line in g["output"].splitlines() if line.strip() and "Picked up" not in line
         ]
         tail = " | ".join(lines[-6:])[:600]
+    if not tail.strip(" |") and r.get("log_tail"):
+        tail = " | ".join(r["log_tail"][-10:])[:900]
     if r.get("log"):  # an internal error: the end of its traceback
         tail = " | ".join(r["log"].strip().splitlines()[-8:])[:900]
     msg = f"{r['repo']} {r.get('outcome') or r.get('status')}: {why} || {tail}"

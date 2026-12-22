@@ -138,6 +138,7 @@ class PythonAdapter(LanguageAdapter):
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=120,
             check=False,
         )
@@ -650,6 +651,7 @@ class PythonAdapter(LanguageAdapter):
                 cwd=ctx.repo_dir,
                 capture_output=True,
                 text=True,
+                errors="replace",
                 timeout=120,
                 check=False,
             ).stdout
@@ -844,6 +846,7 @@ class PythonAdapter(LanguageAdapter):
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=120,
             check=False,
         )
@@ -876,6 +879,7 @@ class PythonAdapter(LanguageAdapter):
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=ctx.step_timeout(600),
             check=False,
         )

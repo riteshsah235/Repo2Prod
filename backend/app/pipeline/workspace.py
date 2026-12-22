@@ -132,6 +132,8 @@ def run_git(
         env=_git_env(),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",  # file names and diffs in other encodings must not crash a run
         timeout=timeout,
         check=False,
     )

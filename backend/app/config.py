@@ -44,8 +44,13 @@ class Settings(BaseSettings):
     # basic: privilege drop + Landlock + seccomp only (no private network or filesystem view).
     sandbox_isolation: Literal["auto", "namespaces", "basic"] = "auto"
     # Production refuses to run strangers' code without namespaces. Setting this accepts the
-    # weaker "basic" tier, where IP sockets are blocked outright for tests and boot checks.
+    # weaker "basic" tier (no private network or filesystem view).
     sandbox_allow_weak_isolation: bool = False
+    # In the basic tier there is no private loopback, so 127.0.0.1 is only reachable with IP
+    # sockets on the host network. Gradle, sbt, Dart, Swift, Mix and every boot check need it.
+    # Installs there already reach the internet, so allowing sockets for builds and tests adds
+    # little, but it is off until chosen: without it those languages fail in the basic tier.
+    sandbox_basic_sockets: bool = False
     # Escape hatch for trusted single-user setups: run even with no isolation at all.
     sandbox_allow_unsafe_local: bool = False
     # writable memory per process (RLIMIT_DATA). V8 reserves address space it never touches,

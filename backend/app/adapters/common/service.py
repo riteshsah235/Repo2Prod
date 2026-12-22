@@ -691,6 +691,7 @@ Guidance for AI coding agents and new contributors working on this repository.
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=ctx.step_timeout(600),
             check=False,
         )

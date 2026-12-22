@@ -562,6 +562,7 @@ jobs:
             cwd=ctx.out_dir,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=60,
             check=False,
         )

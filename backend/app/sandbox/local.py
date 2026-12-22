@@ -249,9 +249,14 @@ class LocalSandbox:
 
     @property
     def _block_inet(self) -> bool:
-        # Without a private network namespace the only safe network is none at all. Local
-        # development keeps the host network so tests that use localhost still work.
-        return self.tier == "none" and self.settings.environment == "production"
+        # Without a private network namespace the only airtight network is none at all, which
+        # also takes away 127.0.0.1. SANDBOX_BASIC_SOCKETS=true keeps the host network for
+        # builds and tests, as installs already have it. Local development always keeps it.
+        return (
+            self.tier == "none"
+            and self.settings.environment == "production"
+            and not self.settings.sandbox_basic_sockets
+        )
 
     def describe(self) -> dict:
         from app.sandbox.launcher import landlock_abi
@@ -262,7 +267,11 @@ class LocalSandbox:
         elif self._block_inet:
             network = "IP sockets blocked (no private network namespace on this host)"
         else:
-            network = "host network (trusted local development only)"
+            network = (
+                "host network (basic tier: no private network namespace on this host)"
+                if self.settings.environment == "production"
+                else "host network (trusted local development only)"
+            )
         abi = landlock_abi()
         return {
             "backend": "local",

@@ -13,6 +13,10 @@ on:
         description: "Run inside the production image (every toolchain, the live site's sandbox)"
         type: boolean
         default: false
+      basic_sockets:
+        description: "With in_image: allow sockets in the basic sandbox (SANDBOX_BASIC_SOCKETS)"
+        type: boolean
+        default: false
   schedule:
     - cron: "41 4 * * 0"
 
@@ -116,16 +120,25 @@ jobs:
             /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift || true
           docker system prune -af || true
           df -h / | tail -n 1
-      - name: Build the production image
-        run: docker build -t repo2prod . && docker image ls repo2prod
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the production image (layers cached between runs)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: repo2prod
+          cache-from: type=gha,scope=benchmark-image
+          cache-to: type=gha,mode=max,scope=benchmark-image,ignore-error=true
       - name: Run the benchmark inside it
         env:
           ONLY: ${{ inputs.only }}
+          BASIC_SOCKETS: ${{ inputs.basic_sockets }}
         run: |
           docker run -d --name r2p --entrypoint sleep repo2prod infinity
           args=(--jobs 2)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           docker exec -e SANDBOX_ALLOW_WEAK_ISOLATION=true -e SANDBOX_SHARED_CACHE=true \
+            -e SANDBOX_BASIC_SOCKETS="$BASIC_SOCKETS" \
             r2p python scripts/benchmark.py "${args[@]}"
       - name: Collect the results
         if: always()

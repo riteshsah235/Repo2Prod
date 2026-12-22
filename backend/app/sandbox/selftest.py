@@ -153,9 +153,14 @@ def run_selftest(settings: Settings | None = None, network: bool = True) -> dict
         canary_file.unlink(missing_ok=True)
         shutil.rmtree(workspace, ignore_errors=True)
 
+    # With SANDBOX_BASIC_SOCKETS the basic tier keeps the host network on purpose: report
+    # outbound access as a warning, not a failure, so the choice stays visible.
+    chosen_network = getattr(sandbox, "tier", "") == "none" and s.sandbox_basic_sockets
     checks = []
     for name, (verdict, detail) in results.items():
         critical, ok, meaning = CHECKS.get(name, (False, lambda v: True, name))
+        if chosen_network and name in ("outbound_tcp", "dns"):
+            critical, meaning = False, meaning + " (allowed by SANDBOX_BASIC_SOCKETS)"
         checks.append(
             {
                 "check": name,

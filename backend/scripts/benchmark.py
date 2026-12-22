@@ -75,7 +75,7 @@ def run_single(path: str, name: str, out: str) -> None:
     sys.path.insert(0, str(BACKEND))
     from app.config import get_settings
     from app.db import init_db, session_scope
-    from app.models import Job, User
+    from app.models import Job, JobEvent, User
     from app.worker import Worker
 
     settings = get_settings()
@@ -110,6 +110,14 @@ def run_single(path: str, name: str, out: str) -> None:
                 if not g["passed"] and not g["skipped"]
             ],
             "notes": (job.report or {}).get("notes", [])[:10],
+            # The run's last log lines: why an install failed when its gate output is empty.
+            "log_tail": [
+                e.message[:300]
+                for e in s.query(JobEvent)
+                .filter(JobEvent.job_id == job_id, JobEvent.kind == "log")
+                .order_by(JobEvent.seq.desc())
+                .limit(25)
+            ][::-1],
         }
     Path(out).write_text(json.dumps(result, indent=2))
 
