@@ -316,6 +316,24 @@ def test_maven_builds_that_need_an_older_jdk_are_recognised():
     assert not JDK_MISMATCH.search("[ERROR] cannot find symbol: method foo()")
 
 
+def test_multi_module_maven_image_puts_every_module_on_the_classpath(tmp_path):
+    from types import SimpleNamespace
+
+    from app.adapters.java.adapter import JavaAdapter
+
+    (tmp_path / "pom.xml").write_text("<project><modules><module>core</module></modules></project>")
+    adapter = JavaAdapter.__new__(JavaAdapter)
+    adapter.pinned_jdk, adapter.build, adapter.spring = None, "maven", False
+    adapter.mode, adapter.main_class = "app", "com.example.Main"
+    dockerfile = adapter.deploy_files(SimpleNamespace(out_dir=tmp_path, repo_dir=tmp_path))[
+        "Dockerfile"
+    ]
+    assert "mvn -B -q install" in dockerfile  # siblings resolve each other
+    assert "COPY --from=build /out/lib /app/lib" in dockerfile
+    assert '"/app/lib/*", "com.example.Main"' in dockerfile
+    assert "target/classes" not in dockerfile  # a root pom has no classes of its own
+
+
 def test_crashes_carry_a_reference_without_values():
     from app.pipeline.runner import crash_reference
 
