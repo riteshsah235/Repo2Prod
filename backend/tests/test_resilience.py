@@ -382,3 +382,37 @@ def test_kill_snippet_kills_a_process_group():
     proc = _subprocess.Popen(["sleep", "30"], start_new_session=True)
     _subprocess.run([_sys.executable, "-I", "-S", "-c", KILL_SNIPPET, str(-proc.pid)], check=True)
     assert proc.wait(timeout=5) == -9
+
+
+def test_old_webpack_builds_get_the_legacy_openssl_provider():
+    from app.adapters.javascript.adapter import JSX, needs_legacy_openssl
+
+    assert needs_legacy_openssl({"dependencies": {"react-scripts": "3.0.1"}})
+    assert not needs_legacy_openssl({"dependencies": {"react-scripts": "^5.0.1"}})
+    assert JSX.search("ReactDOM.render(<App />, root)")
+    assert not JSX.search("if (a < b) return a")
+
+
+def test_declared_python_requirements_keep_extras_and_read_pyproject(tmp_path):
+    from app.adapters.python.analyzer import declared_requirements, requirement_key
+    from app.adapters.python.environment import requires_python
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nrequires-python = ">=3.14"\n'
+        'dependencies = ["pydantic[email]>=2", "pwdlib[argon2, bcrypt]", "requests ; os_name"]\n'
+    )
+    assert declared_requirements(tmp_path) == [
+        "pydantic[email]",
+        "pwdlib[argon2,bcrypt]",
+        "requests",
+    ]
+    assert requirement_key("Typing_Extensions[x]") == "typing-extensions"
+    assert requires_python(tmp_path) == ">=3.14"
+
+
+def test_a_silent_failure_says_how_it_ended():
+    from app.sandbox.base import CommandResult
+
+    assert "SIGKILL" in CommandResult(["x"], 137, "", "").tail()
+    assert "time limit" in CommandResult(["x"], 1, "", "", timed_out=True, duration_s=300).tail()
+    assert CommandResult(["x"], 0, "", "").tail() == ""

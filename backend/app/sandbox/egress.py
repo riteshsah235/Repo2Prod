@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_ALLOWLIST = (
     # Python
     "pypi.org",
+    "releases.astral.sh",  # uv: standalone Python builds for projects that need a newer one
     "files.pythonhosted.org",
     # JavaScript / TypeScript
     "registry.npmjs.org",

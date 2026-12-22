@@ -23,6 +23,7 @@ from app.adapters.python.analyzer import (
     aggregate_complexity,
     declared_requirements,
     discover,
+    requirement_key,
     third_party_requirements,
 )
 from app.adapters.python.characterize import HARNESS, EndpointSpec, exposable, sample_cases
@@ -171,9 +172,11 @@ class PythonAdapter(LanguageAdapter):
 
         notebooks = sum(1 for u in parsed if u.kind == "notebook")
         log(f"Parsed {len(parsed)} Python sources ({notebooks} notebooks)")
-        requirements = {r.lower(): r for r in third_party_requirements(parsed)}
+        requirements = {requirement_key(r): r for r in third_party_requirements(parsed)}
         for name in declared_requirements(ctx.repo_dir):
-            requirements.setdefault(name.lower(), name)
+            # The author's declaration wins when it asks for extras (pydantic[email]).
+            if "[" in name or requirement_key(name) not in requirements:
+                requirements[requirement_key(name)] = name
         reqs = sorted(requirements.values(), key=str.lower)
         frameworks = sorted({f for u in parsed for f in u.frameworks})
         paths = sum(len(u.hardcoded_paths) for u in parsed)

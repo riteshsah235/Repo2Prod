@@ -412,6 +412,7 @@ class LocalSandbox:
                 # Unix sockets (sbt, Gradle, language servers) need a path under 108 bytes.
                 "XDG_RUNTIME_DIR": inside_tmp if self.tier != "none" else _short_path(tmp),
                 "PYTHONDONTWRITEBYTECODE": "1",
+                "BROWSER": "none",  # dev servers (Create React App) must not try to open one
                 "PYTHONHASHSEED": "0",
             }
         )
@@ -420,6 +421,9 @@ class LocalSandbox:
             # Let V8 collect garbage before the job's memory cap kills it.
             env["NODE_OPTIONS"] = f"--max-old-space-size={max(96, budget * 3 // 5)}"
         if extra:
+            extra = dict(extra)
+            if "NODE_OPTIONS" in extra and "NODE_OPTIONS" in env:  # keep the memory setting
+                extra["NODE_OPTIONS"] = f"{env['NODE_OPTIONS']} {extra['NODE_OPTIONS']}"
             env.update(extra)
         return env
 

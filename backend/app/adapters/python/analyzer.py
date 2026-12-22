@@ -301,20 +301,38 @@ def third_party_requirements(units: list[SourceUnit]) -> list[str]:
 
 
 def declared_requirements(repo: Path) -> list[str]:
-    """Requirements the author already declared (requirements.txt), unpinned names only."""
+    """Requirements the author declared (requirements.txt, pyproject.toml), as names with
+    their extras (``pydantic[email]``) and no versions: versions are resolved by date."""
     found: list[str] = []
+    lines: list[str] = []
     for candidate in ("requirements.txt", "requirements.in"):
         path = repo / candidate
-        if not path.is_file():
+        if path.is_file():
+            lines += path.read_text(errors="replace").splitlines()
+    pyproject = repo / "pyproject.toml"
+    if pyproject.is_file():
+        import tomllib
+
+        try:
+            data = tomllib.loads(pyproject.read_text(errors="replace"))
+        except (tomllib.TOMLDecodeError, ValueError):
+            data = {}
+        deps = data.get("project", {}).get("dependencies", [])
+        lines += [d for d in deps if isinstance(d, str)]
+    for line in lines:
+        line = line.split("#", 1)[0].split(";", 1)[0].strip()
+        if not line or line.startswith(("-", "git+", "http")):
             continue
-        for line in path.read_text(errors="replace").splitlines():
-            line = line.split("#", 1)[0].strip()
-            if not line or line.startswith(("-", "git+", "http")):
-                continue
-            name = re.split(r"[<>=!~;\[ ]", line, maxsplit=1)[0].strip()
-            if name:
-                found.append(name)
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[A-Za-z0-9,._\s-]+\])?", line)
+        if m:
+            extras = re.sub(r"\s+", "", m.group(2) or "")
+            found.append(m.group(1) + extras)
     return found
+
+
+def requirement_key(name: str) -> str:
+    """The distribution a requirement names, normalised: ``Pydantic[email]`` -> ``pydantic``."""
+    return re.sub(r"[-_.]+", "-", name.split("[", 1)[0]).lower()
 
 
 def complexity(source: str) -> tuple[float | None, float | None]:

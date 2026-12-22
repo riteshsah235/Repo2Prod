@@ -61,14 +61,50 @@ def compute_cutoff(commit_date: str | None, python_version: str) -> str | None:
     return committed.isoformat()
 
 
+def requires_python(repo) -> str | None:
+    """The project's own Python requirement (pyproject.toml requires-python), if it has one."""
+    import tomllib
+
+    path = repo / "pyproject.toml"
+    if not path.is_file():
+        return None
+    try:
+        spec = tomllib.loads(path.read_text(errors="replace")).get("project", {})
+    except (tomllib.TOMLDecodeError, ValueError):
+        return None
+    value = spec.get("requires-python")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def create_env(ctx: PipelineContext, env: PythonEnv, log) -> bool:
-    venv = ctx.sandbox.run(
-        ["uv", "venv", VENV, "--python", ">=3.11", "--seed", "--quiet"],
-        cwd=ctx.out_dir,
-        timeout=ctx.step_timeout(120),
-        network=NetworkPolicy.INSTALL,
-        env=_uv_env(ctx),
-    )
+    wanted = requires_python(ctx.repo_dir)
+
+    def venv_with(python: str, downloads: bool):
+        extra = _uv_env(ctx)
+        if downloads:
+            # A newer Python than the server's (code written for 3.14 annotations, say):
+            # uv fetches a standalone build into the job's cache.
+            extra |= {
+                "UV_PYTHON_DOWNLOADS": "automatic",
+                "UV_PYTHON_INSTALL_DIR": str(ctx.cache_dir / "uv-python"),
+            }
+        return ctx.sandbox.run(
+            ["uv", "venv", VENV, "--python", python, "--seed", "--quiet", "--clear"],
+            cwd=ctx.out_dir,
+            timeout=ctx.step_timeout(300 if downloads else 120),
+            network=NetworkPolicy.INSTALL,
+            env=extra,
+        )
+
+    venv = None
+    if wanted:
+        venv = venv_with(wanted, downloads=False)
+        if not venv.ok:
+            venv = venv_with(wanted, downloads=True)
+            if venv.ok:
+                log(f"Downloaded a Python that matches the project's requires-python {wanted}")
+    if venv is None or not venv.ok:
+        venv = venv_with(">=3.11", downloads=False)
     if not venv.ok:
         env.error = "Could not create a Python 3.11+ virtualenv:\n" + venv.tail()
         return False
