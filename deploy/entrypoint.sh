@@ -9,13 +9,16 @@ chmod 711 "$DATA_DIR" "$DATA_DIR/workspaces"
 chmod 700 "$DATA_DIR/artifacts" "$DATA_DIR/db"
 
 cd /app
-alembic upgrade head
 
 case "${1:-api}" in
   api)
+    # Migrations run inside the server process: one Python start-up instead of two, which
+    # matters on a 0.1 CPU free instance waking from sleep.
+    export MIGRATE_ON_START=1
     exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" --proxy-headers --forwarded-allow-ips='*'
     ;;
   worker)
+    alembic upgrade head
     exec python -m app.worker
     ;;
   *)

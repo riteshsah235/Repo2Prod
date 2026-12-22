@@ -163,3 +163,33 @@ def test_downloads_come_from_the_database(client, auth):
     zipped = client.get(f"/api/v1/jobs/{job_id}/artifacts/zip", headers=auth)
     assert zipped.content.startswith(b"PK")
     assert client.get(f"/api/v1/jobs/{job_id}/artifacts/nope", headers=auth).status_code == 404
+
+
+def test_hashed_assets_are_cached_and_pages_revalidate(tmp_path, isolated_settings):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    (tmp_path / "web" / "assets").mkdir(parents=True)
+    (tmp_path / "web" / "index.html").write_text("<!doctype html><div id=app></div>")
+    (tmp_path / "web" / "assets" / "index-abc123.js").write_text("console.log(1)")
+    isolated_settings.static_dir = str(tmp_path / "web")
+    with TestClient(create_app(isolated_settings, start_worker=False)) as c:
+        asset = c.get("/assets/index-abc123.js")
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+        assert c.get("/runs").headers["cache-control"] == "no-cache"
+        assert c.get("/api/v1/health").headers["cache-control"] == "no-store"
+
+
+def test_migrations_run_in_process(tmp_path, isolated_settings, monkeypatch):
+    import sqlalchemy as sa
+
+    from app import config, db
+    from app.db import get_engine, run_migrations
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/fresh.db")
+    config.get_settings.cache_clear()
+    db.reset_engine()
+    run_migrations()
+    with get_engine().connect() as conn:
+        assert conn.execute(sa.text("select version_num from alembic_version")).scalar()

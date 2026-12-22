@@ -38,6 +38,7 @@ jobs:
           INPUT: ${{ github.event.inputs.releases }}
         run: |
           set -euo pipefail
+          trap 'echo "::error title=Release step failed::line $LINENO: $BASH_COMMAND"' ERR
           if [ "$EVENT" = workflow_dispatch ]; then
             requests="$INPUT"
           elif [ "$REF_TYPE" = tag ]; then
@@ -64,9 +65,16 @@ jobs:
             newest=$( (gh release list --limit 100 --json tagName --jq '.[].tagName'; echo "$tag") | sort -V | tail -n 1)
             latest=$([ "$tag" = "$newest" ] && echo --latest || echo --latest=false)
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release edit "$tag" --title "$tag" --notes-file notes.md "$latest"
+              cmd=(gh release edit "$tag" --title "$tag" --notes-file notes.md "$latest")
             else
-              gh release create "$tag" --target "$sha" --title "$tag" --notes-file notes.md "$latest"
+              cmd=(gh release create "$tag" --target "$sha" --title "$tag" --notes-file notes.md "$latest")
             fi
-            echo "released $tag at $sha"
+            # Keep going on a failure, and say why in an annotation (logs are not always at hand).
+            if out=$("${cmd[@]}" 2>&1); then
+              echo "released $tag at $sha"
+            else
+              echo "::error title=Release $tag failed::$(echo "$out" | tr '\n' ' ')"
+              failed=1
+            fi
           done
+          exit "${failed:-0}"

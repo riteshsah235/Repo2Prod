@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.api import auth, jobs, mcp, meta, webhooks
 from app.config import Settings, get_settings
-from app.db import init_db
+from app.db import init_db, run_migrations
 
 logger = logging.getLogger("repo2prod")
 BODY_LIMIT = 1024 * 1024
@@ -39,6 +40,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         settings.data_dir.mkdir(parents=True, exist_ok=True)
+        if os.environ.get("MIGRATE_ON_START") == "1":
+            run_migrations()
         init_db()
         worker = None
         if run_worker:
@@ -94,6 +97,11 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
             headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if request.url.path.startswith("/api/"):
             headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/assets/"):
+            # Vite puts a content hash in every asset name, so a cached copy never goes stale.
+            headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        elif "text/html" in headers.get("content-type", ""):
+            headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @app.exception_handler(Exception)

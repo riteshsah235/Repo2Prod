@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.8.4-d7361f)
+![Version](https://img.shields.io/badge/version-0.8.5-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -604,7 +604,7 @@ For a production-like stack with Postgres and a separate worker, run
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Backend (131 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
+| Backend (133 tests) | `make test-backend` | Secret scanner, analyzer, extraction, golden recorder, queue, sandbox isolation (selftest in both tiers, egress allowlist, memory, disk and output limits, seccomp), API, adapter detection and generated files for every language, and full pipeline runs to Ready for Python, TypeScript, a Node server, Go, Java, Rust (library and server), Ruby, PHP (functions and a web page), Kotlin, CMake C++, plain C, a static site and two mixed repos, plus Draft for a missing toolchain and an unsafe Dockerfile, Report for Haskell, an optional size cap, and Next.js app detection; resilience on big multi-language repos (pruned walks, clone stall and timeout, a job in its own process, out-of-memory handling, still-working lines, Node 24 under a small memory cap, old Gradle wrappers), diagnosis and security headers; Sign in with GitHub (linking, merging two browsers, forged state), `/repo2prod rerun` comments (maintainers only, wrong repository, limits), the MCP server (handshake, tools, a full run, other people's runs) and repository badges |
 | Frontend unit (13 tests) | `make test-frontend` | SSE parser, URL validation, status, duration, gate-grouping and run-mode helpers, the diagnosis panel and the MCP command |
 | End to end (65 tests) | `make e2e` | Real runs through the UI on iPhone SE, Pixel 7, iPad Mini, a 1280px laptop and a 1920px desktop: form validation, theme, live runs to "Every gate passed" for Python, TypeScript, Go, Java, Rust, Ruby, PHP, a static site and a mixed repo, diff and PR tabs, downloads, readiness report, the account and coding-agent panel, 404, and a check that nothing overflows the screen |
 
@@ -639,8 +639,14 @@ Notes:
   `SANDBOX_ALLOW_WEAK_ISOLATION=true` runs everything on Render.
 - Downloads (patch and zip) are stored in Postgres, so they survive Render restarts and work
   when the worker runs elsewhere.
-- Render's free plan sleeps after 15 minutes without traffic, so the first visit after a
-  pause takes about a minute.
+- Render's free plan sleeps after 15 minutes without traffic. Waking takes about a minute,
+  and Render answers 503 if a visitor arrives before the server is up. To keep it awake, add
+  a free uptime monitor (for example UptimeRobot or cron-job.org) that calls
+  `https://<your-service>.onrender.com/api/v1/health` every 5 to 10 minutes. One always-on
+  service fits in the free plan's 750 instance hours a month.
+- Start-up is kept short for that wake-up: migrations run inside the server process, and
+  hashed front-end assets are cached by browsers for a year, so repeat visits load only the
+  page itself.
 - Use Postgres in production. Render's free disk is wiped on every restart.
 - The image carries the toolchains for every built-in adapter except Swift and Flutter:
   Node, Go, four JDKs with Maven and Gradle, Rust, Ruby, PHP with Composer, C/C++, the .NET
@@ -807,6 +813,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.8.5 | Faster wake-up on Render's free plan: migrations run inside the server process instead of a second Python start-up, front-end assets carry year-long immutable caching and pages revalidate, and the README explains the 503 Render shows while a sleeping service wakes and how to keep it awake with a free uptime monitor. Every earlier version (v0.1.0 to v0.6.0) is now on the Releases page |
 | v0.8.4 | Fewer false Drafts on the live site: on hosts whose sandbox blocks network sockets (Render's free plan), the boot check is now reported as "not checked" instead of failing every web service; Elixir moves to 1.20, which still builds when the sandbox blocks loopback sockets (Debian's 1.18 refused to). CI now runs a C#, Dart, Elixir and Scala project through the production image with Render's sandbox settings |
 | v0.8.3 | No more "toolchain not found" for C#, Dart, Elixir and Scala: the image now carries the .NET SDK, Dart, Elixir with Erlang/OTP and sbt, so those repos are built, tested and booted on the live site. Sandbox fixes found on the way: NuGet's first-run mutex, .NET's W^X file mapping hitting the file-size limit, sbt's home folder and Unix socket path, Dart's output folder and Elixir projects without dependencies. Older .NET targets (net6.0, net8.0) run on the newest runtime. CI builds and tests a repo of each of these languages inside the production image |
 | v0.8.2 | Fix: a step that ran out of time, memory or disk could crash the run with `PermissionError` on hosts that drop the kill capability (Render). Repo2Prod now stops the step as the sandbox user and reports the limit that was hit |

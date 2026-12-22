@@ -59,6 +59,18 @@ def reset_engine() -> None:
     _session_factory = None
 
 
+def run_migrations() -> None:
+    """Apply Alembic migrations in this process (saves a second Python start-up on deploy)."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config()  # no ini file: keep the server's own logging configuration
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
+    command.upgrade(cfg, "head")
+
+
 def init_db() -> None:
     from app import models  # noqa: F401  (register tables)
 
