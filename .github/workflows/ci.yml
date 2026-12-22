@@ -162,7 +162,7 @@ jobs:
             && ruby --version && bundle --version && php --version | head -1 \
             && composer --version && cmake --version | head -1 && cc --version | head -1 \
             && dotnet --version && dart --version && elixir --version | tail -n 1 && mix --version | tail -n 1 \
-            && sbt --script-version'
+            && sbt --script-version && swift --version'
       - name: C#, Dart, Elixir and Scala projects build, test and boot inside the image
         run: |
           set +e

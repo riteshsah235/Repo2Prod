@@ -2,6 +2,7 @@
 # inside the API process (EMBEDDED_WORKER=true), so it fits a single free Render service.
 
 ARG WITH_DOTNET=true
+ARG WITH_SWIFT=true
 
 # ---- 1. Build the frontend -------------------------------------------------------------
 FROM node:24-slim AS web
@@ -64,6 +65,24 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && mkdir /opt/elixir && unzip -q /tmp/elixir.zip -d /opt/elixir && rm /tmp/elixir.zip \
  && for t in elixir elixirc iex mix; do ln -s /opt/elixir/bin/$t /usr/local/bin/$t; done \
  && if [ -x /usr/share/dotnet/dotnet ]; then ln -s /usr/share/dotnet/dotnet /usr/local/bin/dotnet; fi
+
+# Swift toolchain from swift.org (about 1 GB after pruning the debugger and IDE parts; leave
+# it out with --build-arg WITH_SWIFT=false, and Swift repos open as a draft "verified in CI").
+ARG WITH_SWIFT
+ARG SWIFT_VERSION=6.4.4
+RUN if [ "$WITH_SWIFT" = "true" ]; then \
+      apt-get update \
+   && apt-get install -y --no-install-recommends binutils-gold libcurl4-openssl-dev libxml2-dev \
+        libedit2 libsqlite3-0 libncurses6 zlib1g-dev pkg-config tzdata \
+   && rm -rf /var/lib/apt/lists/* \
+   && arch="$(dpkg --print-architecture | sed 's/amd64//; s/arm64/-aarch64/')" \
+   && url="https://download.swift.org/swift-${SWIFT_VERSION}-release/debian12${arch}/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-debian12${arch}.tar.gz" \
+   && python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/swift.tgz')" "$url" \
+   && mkdir -p /opt/swift && tar -xzf /tmp/swift.tgz -C /opt/swift --strip-components=1 && rm /tmp/swift.tgz \
+   && cd /opt/swift/usr && rm -rf bin/lldb* bin/sourcekit-lsp bin/docc lib/liblldb* lib/python3* lib/sourcekitd* share/doc share/docc share/man \
+   && ln -s /opt/swift/usr/bin/swift /usr/local/bin/swift \
+   && swift --version; \
+    fi
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
