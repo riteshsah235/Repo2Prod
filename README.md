@@ -651,7 +651,7 @@ Notes:
   private network, and no 127.0.0.1 unless `SANDBOX_BASIC_SOCKETS=true`. Without it, the
   generated tests of JavaScript, Go and other services (which start a local server) and every
   Gradle, sbt, Dart, Swift and Mix build fail, so those runs open as drafts. With it, builds and
-  tests use the host network, as installs already do there. The standalone worker runs them with the full sandbox and about 20
+  tests use the host network, as installs already do there; `render.yaml` turns it on. The standalone worker runs them with the full sandbox and about 20
   times the CPU. The API wakes it when a job is queued, so between jobs nothing polls the
   database and Neon can suspend. For a quick trial, `EMBEDDED_WORKER=true` with
   `SANDBOX_ALLOW_WEAK_ISOLATION=true` runs everything on Render.

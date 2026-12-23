@@ -37,6 +37,10 @@ services:
         value: "128"
       - key: SANDBOX_DISK_MB
         value: "1536"
+      # No namespaces on Render: without IP sockets, local test servers and Gradle, sbt,
+      # Dart, Swift and Mix builds fail. Jobs then reach the host network, as installs do.
+      - key: SANDBOX_BASIC_SOCKETS
+        value: "true"
       - key: JOB_TIMEOUT_SECONDS
         value: "1500"
       - key: STEP_TIMEOUT_SECONDS
