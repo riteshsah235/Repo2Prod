@@ -193,12 +193,12 @@ LANGUAGES = [
         "detail": "one adapter per folder, docker compose",
     },
     {
-        "name": "Dart, C/C++",
+        "name": "Kotlin, Elixir, Dart, C/C++",
         "status": "stable",
         "detail": "build, test, boot, Dockerfile and CI",
     },
     {
-        "name": "C#, Kotlin, Scala, Swift, Elixir",
+        "name": "C#, Swift, Scala",
         "status": "build",
         "detail": "build, test, boot, Dockerfile and CI",
     },

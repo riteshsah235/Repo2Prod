@@ -7,7 +7,7 @@
 Paste a GitHub URL. Repo2Prod turns a hackathon notebook, script or small library into a
 tested, containerized HTTP service, and proves the refactor did not change what the code does.
 
-![Version](https://img.shields.io/badge/version-0.9.0-d7361f)
+![Version](https://img.shields.io/badge/version-0.9.1-d7361f)
 ![Python](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Stack](https://img.shields.io/badge/stack-FastAPI%20%2B%20Vue%203-14110d)
 ![Languages](https://img.shields.io/badge/languages-every%20repo%2C%20any%20language-0a7a52)
@@ -29,8 +29,8 @@ everything in an API with a Dockerfile, CI and a free deploy file, and only call
 ready when hard checks pass.
 
 Every repository gets a useful result. Python and Jupyter, JavaScript / TypeScript, Go, Rust,
-Ruby, PHP, Java, Dart, C/C++ and mixed repositories are stable, measured on a benchmark of real
-public repositories; C#, Kotlin, Scala, Swift and Elixir are built, tested,
+Ruby, PHP, Java, Kotlin, Elixir, Dart, C/C++ and mixed repositories are stable, measured on a
+benchmark of real public repositories; C#, Swift and Scala are built, tested,
 booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
@@ -469,8 +469,8 @@ is marked failed by the reaper, so nothing stays "running" forever.
 | Ruby | **Stable** | `socket` + `json` service; Rails, Rack and Sinatra kept | minitest |
 | PHP | **Stable** | JSON front controller, FrankenPHP image; Laravel, Symfony, WordPress kept | Dependency-free runner, `phpunit` |
 | Mixed repositories | **Stable** | One adapter per top-level part, `docker-compose.yml` | Each part's own suite |
-| Dart, C/C++ | **Stable** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
-| C#, Kotlin, Scala, Swift, Elixir | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
+| Kotlin, Elixir, Dart, C/C++ | **Stable** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
+| C#, Swift, Scala | **Build** | Existing server kept; Dockerfile, CI and `$PORT` wiring | The project's own suite |
 | Static sites | **Any** | Unprivileged nginx on `$PORT` with `/health` | Link check, boot check |
 | Repos with a Dockerfile | **Any** | Your Dockerfile, with CI that builds it | Dockerfile basics |
 | Every other language | Report | Starter Dockerfile, CI and readiness report | Not generated |
@@ -506,16 +506,21 @@ failing gates and the reason for each draft are in
 | Mixed repositories | 5 | 4 | 80% | Stable |
 | Dart | 4 | 4 | 100% | Stable |
 | C/C++ | 4 | 4 | 100% | Stable |
-| Kotlin | 6 | not yet measured | | Build |
-| C#, Scala, Swift, Elixir | 13 | not yet measured | | Build |
+| Kotlin | 6 | 5 | 83% | Stable |
+| Elixir | 4 | 4 | 100% | Stable |
+| C# | 4 | 3 | 75% | Build |
+| Swift | 3 | 2 | 67% | Build |
+| Scala | 2 | 0 | 0% | Build |
 
 No run crashed: every draft finished with a report that names the failing gate. In v0.9.0
 Python, JavaScript / TypeScript, Go, Rust, Ruby, PHP, Dart, C/C++ and mixed repositories were
 run in the **live site's own sandbox mode** (basic tier with `SANDBOX_BASIC_SOCKETS=true`, one
 job at a time): Python 14/16, JavaScript / TypeScript 11/12, Go 8/8, Rust 4/4, Ruby 5/5, PHP
 12/13, mixed 4/5, Dart 4/4, C/C++ 4/4. Java's figure comes from GitHub's runners (v0.8.6).
-Kotlin, C#, Scala, Swift and Elixir have pinned repositories but have not been measured yet:
-the in-image benchmark (`in_image` in the Benchmark workflow) needs GitHub Actions minutes.
+Kotlin, Elixir, C#, Swift and Scala were measured in v0.9.1 inside the production image on
+GitHub's runners, in the same sandbox mode. The C# draft (Scrutor) crashes in .NET's new test
+runner, the Swift draft (PathKit) has failing tests of its own, and both Scala repositories also
+build for Scala.js and Scala Native, which needs clang.
 The remaining drafts come mostly from the repositories themselves (a dead JetBrains Space
 plugin repository, a JDK 9-only compiler setup, a template whose tests need its built
 frontend).
@@ -988,7 +993,7 @@ server error with its request ID.
 
 ## Roadmap
 
-- Measure Kotlin, C#, Scala, Swift and Elixir in the production image and promote them
+- C# and Swift to stable (Scrutor's test-runner crash, more Swift repositories); clang for Scala Native
 - Library mode (golden tests and a generated service) for C#, Kotlin and Swift
 - MicroVM sandbox for public traffic
 - One-click App install from the run page
@@ -1002,6 +1007,7 @@ by the [Release workflow](.github/workflows/release.yml) when the version number
 
 | Version | Highlights |
 | --- | --- |
+| v0.9.1 | **Kotlin and Elixir are stable** (5/6 and 4/4, measured inside the production image on GitHub's runners). C# goes from 0 to 3 of 4 and Swift from 0 to 2 of 3: MSBuild's extra nodes and Swift 6.4's new build system both write to `/tmp` whatever `$TMPDIR` says, which the sandbox refuses, so .NET restores hung and every Swift link failed; builds now run one MSBuild node and Swift's native build system. The image carries the .NET 11 SDK plus .NET 10 for repos that pin it; C# runs pick the real app over benchmark and sample projects, read target frameworks from `Directory.Build.props`, publish one framework of multi-targeted projects, support .NET's Microsoft.Testing.Platform runner, and no longer fail restore on newly published NuGet advisories (Dependabot reports them). The secret scan skips .NET build output |
 | v0.9.0 | Stable on the live site, not only on test machines: every language was re-run inside the live site's own sandbox mode, which showed what the runner benchmark hid. New `SANDBOX_BASIC_SOCKETS` setting for hosts without namespaces (Render), without which JavaScript and Go service tests, Gradle, sbt, Dart, Swift and Mix cannot use 127.0.0.1. **Mixed repositories, Dart and C/C++ are stable** (4/5, 4/4, 4/4); Python 14/16, JavaScript 11/12, Go 8/8, Rust 4/4, Ruby 5/5, PHP 12/13 in that mode. Swift joins the image; rustfmt, clippy and Ruby headers fix every Rust format gate and native gems; React apps with JSX in `.js`, webpack 4 builds on Node 24, Python extras (`pydantic[email]`) and projects that need a newer Python (3.14) now work; failures that print nothing say how they ended; non-UTF-8 output no longer crashes a run; small hosts build one crate or test file at a time. The benchmark grows to 102 repositories with C#, Scala, Swift, Elixir, Dart and C/C++, and can run inside the production image. All-rights-reserved licence |
 | v0.8.6 | Java multi-module Maven projects (gson-style: a parent pom with modules) now get a working Dockerfile: every module is installed so siblings resolve each other, and all module jars plus their runtime dependencies go on one classpath, instead of copying a root `target/classes` that does not exist. **Java is stable**: 10 of 12 real repositories ready on GitHub's runners (gson now passes); the other two are javapoet, whose Error Prone setup needs the JDK 9 compiler, and 4 network tests in jsoup |
 | v0.8.5 | Faster wake-up on Render's free plan: migrations run inside the server process instead of a second Python start-up, front-end assets carry year-long immutable caching and pages revalidate, and the README explains the 503 Render shows while a sleeping service wakes and how to keep it awake with a free uptime monitor. The Release workflow now reports why a release fails instead of stopping silently |

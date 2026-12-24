@@ -2,9 +2,9 @@
 
 102 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
 
-## Summary (v0.9.0)
+## Summary (v0.9.1)
 
-v0.9.0 re-ran the languages in the **live site's own sandbox mode**: the basic tier (no namespaces, as on Render) with `SANDBOX_BASIC_SOCKETS=true`, one job at a time (2026-12-22/23). Java comes from GitHub's runners (v0.8.6), because the benchmark machine is rate-limited by Maven Central. Kotlin, C#, Scala, Swift and Elixir are pinned but not yet measured: they need the in-image benchmark on GitHub's runners.
+v0.9.0 re-ran the languages in the **live site's own sandbox mode**: the basic tier (no namespaces, as on Render) with `SANDBOX_BASIC_SOCKETS=true`, one job at a time (2026-12-22/23). Java comes from GitHub's runners (v0.8.6), because the benchmark machine is rate-limited by Maven Central. Kotlin, Elixir, C#, Swift and Scala were measured in v0.9.1 by the in-image benchmark on GitHub's runners (same basic tier, sockets allowed, one job at a time). Their drafts: kotlinx-cli (dead JetBrains Space plugin repository), Scrutor (crashes inside .NET's Microsoft.Testing.Platform runner), PathKit (its own tests fail), scopt and quicklens (cross-builds for Scala.js and Scala Native; Native needs clang, which the image does not carry).
 
 | Language | Repos | READY | DRAFT | Crashed | Pass rate | Status |
 |---|---|---|---|---|---|---|
@@ -18,11 +18,11 @@ v0.9.0 re-ran the languages in the **live site's own sandbox mode**: the basic t
 | Mixed | 5 | 4 | 1 | 0 | 80% | **stable (new in v0.9.0)** |
 | Dart | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
 | C/C++ | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
-| Kotlin | 6 | | | | not measured | build |
-| C# | 4 | | | | not measured | build |
-| Scala | 2 | | | | not measured | build |
-| Swift | 3 | | | | not measured | build |
-| Elixir | 4 | | | | not measured | build |
+| Kotlin | 6 | 5 | 1 | 0 | 83% | **stable (v0.9.1)** |
+| Elixir | 4 | 4 | 0 | 0 | 100% | **stable (v0.9.1)** |
+| C# | 4 | 3 | 1 | 0 | 75% | build |
+| Swift | 3 | 2 | 1 | 0 | 67% | build |
+| Scala | 2 | 0 | 2 | 0 | 0% | build |
 
 With sockets blocked in the basic tier (`SANDBOX_BASIC_SOCKETS=false`), JavaScript and Go library runs open as drafts, because their generated service tests start a local server: expressjs/cors, lukeed/dequal and joho/godotenv were DRAFT without it and READY with it.
 

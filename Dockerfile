@@ -12,9 +12,17 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# ---- 2. .NET SDK for C# (adds ~700 MB; leave it out with --build-arg WITH_DOTNET=false) ----
-# Without it, C# repos still get a Dockerfile and CI, and open as a draft "verified in CI".
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-true
+# ---- 2. .NET SDKs for C# (adds ~1.2 GB; leave them out with --build-arg WITH_DOTNET=false) ----
+# Without them, C# repos still get a Dockerfile and CI, and open as a draft "verified in CI".
+# .NET 11 builds net11.0 projects; the .NET 10 SDK serves repos whose global.json pins it.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet10
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS dotnet-true
+COPY --from=dotnet10 /usr/share/dotnet/sdk /usr/share/dotnet/sdk
+COPY --from=dotnet10 /usr/share/dotnet/sdk-manifests /usr/share/dotnet/sdk-manifests
+COPY --from=dotnet10 /usr/share/dotnet/shared /usr/share/dotnet/shared
+COPY --from=dotnet10 /usr/share/dotnet/packs /usr/share/dotnet/packs
+COPY --from=dotnet10 /usr/share/dotnet/templates /usr/share/dotnet/templates
+RUN dotnet --list-sdks
 FROM busybox:stable AS dotnet-false
 RUN mkdir -p /usr/share/dotnet
 FROM dotnet-${WITH_DOTNET} AS dotnet
