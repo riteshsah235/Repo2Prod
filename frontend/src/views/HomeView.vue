@@ -52,6 +52,7 @@ const faqs = [
   { q: 'Can my coding agent use it?', a: 'Yes. Repo2Prod is an MCP server. Open My runs, copy the one-line command and paste it into Claude Code (or any MCP client). Your agent can then start runs, wait for the result, read what went wrong and fetch the patch.' },
   { q: 'How do I run it again after fixing something?', a: 'Press Run again on the run page, or comment /repo2prod rerun on the pull request Repo2Prod opened. Only the repository’s owners, members and collaborators can trigger a re-run from a comment.' },
   { q: 'Where does my code go?', a: 'It is cloned into a temporary workspace, processed in a sandbox and deleted when the run ends. Only the diff, logs and scorecard are kept, for 30 days.' },
+  { q: 'Something is broken, or I want to change it. Where do I go?', a: 'The source, the student guide, the issue forms and CONTRIBUTING.md are linked in the footer. Open an issue, or reach Ritesh on GitHub, and a run ID plus the request ID from an error page is enough for most reports. A fix as a pull request is just as welcome.' },
 ]
 </script>
 
