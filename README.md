@@ -16,7 +16,7 @@ tested, containerized HTTP service, and proves the refactor did not change what 
 
 **Live:** [repo2prod.onrender.com](https://repo2prod.onrender.com)
 
-[How it works](#how-it-works) · [Languages](#language-support) · [Coding agents (MCP)](#use-it-from-a-coding-agent-mcp) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model)
+[Students](#start-here-if-you-are-a-student) · [How it works](#how-it-works) · [Languages](#language-support) · [Coding agents (MCP)](#use-it-from-a-coding-agent-mcp) · [Run locally](#getting-started) · [API](#api-reference) · [Deploy free](#deployment) · [Security](#security-model) · [Contributing](CONTRIBUTING.md)
 
 <img src="docs/home-desktop.png" alt="Repo2Prod home page" width="760">
 
@@ -35,6 +35,177 @@ booted and containerised with their own toolchain. Static
 sites are served by nginx, a repository with its own Dockerfile keeps it, repositories that mix
 languages get one adapter per part, and any other language gets a starter Dockerfile, CI and a
 readiness report instead of an error.
+
+## Start here if you are a student
+
+You have a project on GitHub that only runs on your laptop. Or a notebook that works only when
+the cells are run in one order. Paste its public link into the live site. Repo2Prod gives it back
+as a service: the logic in importable modules, keys and hardcoded paths moved into config, an HTTP
+API with a health check, a Dockerfile, CI, tests recorded from your own code, and a diff you can
+read line by line.
+
+It is free. No account, no card. It never touches your default branch.
+
+This section is what the live site does today. That includes the parts it cannot do yet.
+
+**Live site:** [repo2prod.onrender.com](https://repo2prod.onrender.com)
+
+### Use it in four steps
+
+1. Open the link. It runs on Render's free plan. That plan sleeps after 15 minutes without
+   traffic. The first visit wakes it and can take about a minute. A `503` during that minute means
+   it is still starting, so reload.
+2. Paste a public GitHub repository URL, like `https://github.com/you/hackathon-project`.
+3. Press **Harden it** and watch. Nine stages stream their logs to the run page.
+4. Read the result. You get a scorecard, the diff, and a patch and zip you can download.
+
+### What you get back
+
+| You get | What it is |
+| --- | --- |
+| A run page | Live logs per stage, the checks that passed or failed, and a plain-words reason for a failure |
+| A diff | Every file the run changed, including the secrets it moved out of the code |
+| A patch and a zip | Download them and apply the patch with `git apply` on your own clone |
+| A scorecard | Before and after numbers from your language's own tools, not estimates |
+| Golden tests | Tests recorded from your original functions, so a refactor that changes behaviour fails |
+
+### What the live site does not do yet
+
+- **It does not open a pull request.** The GitHub App is not set up on the live site. A run ends
+  with a patch and a zip, and you apply them yourself. The run says so when it finishes.
+- **There is no AI key on the live site.** AI repair of failing code needs an Anthropic key. The
+  live site does not have one. Everything else runs without it: the analysis, the extraction, the
+  tests and the checks. Those are deterministic, which means the same input gives the same result.
+- **You cannot bring your own Anthropic key.** The key is a server setting (`ANTHROPIC_API_KEY`),
+  not something a visitor can attach to a run. For AI repair, run the project on your own machine
+  with your own key. See [Getting started](#getting-started).
+- **Only public GitHub repositories.** Local paths are off on the live site.
+
+### Limits you will hit on the live site
+
+- **10 runs a day per browser.** The session is a guest session kept in that browser. Clearing
+  site data starts a new session with a fresh allowance, and the earlier runs are no longer yours.
+- **20 new sessions an hour from one network.** That is the sign-up limit per IP address. A class
+  of 30 behind one campus Wi-Fi will see "Too many new sessions; try later". Wait for the hour to
+  pass, or use a different network.
+- **One run at a time, on one worker.** Your second run waits for the first to finish. On a busy
+  day, expect a queue.
+- **A run can take up to 25 minutes.** That is the hard job timeout on the live host. Most small
+  repositories finish in a few minutes.
+- **The host is small.** The free instance has about 512 MB of memory and a fraction of a CPU. A
+  large dependency tree, or a Rust, Dart, JVM, .NET or Swift build, often ends as a **Draft** with
+  an out-of-memory or timeout message instead of **Ready**.
+- **The sandbox is the basic tier.** Render's free plan has no Linux namespaces, so a run gets an
+  unprivileged user, Landlock filesystem rules and a seccomp filter, but no private network.
+  Package installs reach the internet, and builds and tests use the host network. Do not submit a
+  repository you do not trust. Do not put a live key in one.
+- **Downloads last 30 days.** The patch and the zip are deleted after that.
+- **Browser JavaScript is checked against a stand-in page.** Only functions with plain inputs and
+  outputs are tested in a way that means anything.
+
+### When the free tier is not enough
+
+A big repository can fail on the live link for one reason only: the free instance is small. It has
+about 512 MB of memory and a fraction of a CPU. A build that needs more ends as a Draft, or is
+killed. That is the host, not your project.
+
+Run it yourself instead. You get more memory, the full sandbox, and AI repair if you add a key.
+
+**What you need installed:** Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), Node.js 22 or
+newer, and git.
+
+**The commands, from this repository:**
+
+```bash
+git clone https://github.com/riteshsah235/Repo2Prod.git
+cd Repo2Prod
+make install            # backend and frontend dependencies
+cp .env.example .env    # every value has a default; you edit this file next
+make api                # API and worker on http://localhost:8000 (docs at /api/docs)
+make web                # the UI on http://localhost:5173, in a second terminal
+```
+
+**Add your Anthropic key.** Open `.env` and set:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Restart `make api` after that. `make install` already installs the optional `anthropic` package. If
+you installed with a plain `uv sync` instead, add it with `cd backend && uv sync --extra llm`.
+
+**What the key unlocks.** Two things, and no more:
+
+- **AI repair.** When a check fails, a model reads the error and edits the code to fix it, up to
+  `MAX_HEAL_ATTEMPTS` (3) times. The repair model is `claude-opus-5-5`; README prose uses
+  `claude-haiku-5-5`. The checks still decide whether a run is Ready. The model never does.
+- **Polished README prose** in the project it generates.
+
+A run stops calling the model at `LLM_MAX_USD_PER_JOB` (1.50 USD) or `LLM_MAX_TOKENS_PER_JOB`
+(2 million tokens). You can raise both in `.env`. The key is yours, so watch the bill.
+
+**With Docker instead:**
+
+```bash
+docker build -t repo2prod .
+docker run --rm -p 8000:8000 -v repo2prod-data:/data \
+  -e ANTHROPIC_API_KEY=sk-ant-... repo2prod
+```
+
+`docker compose up --build` runs the same thing with Postgres and a separate worker.
+
+**Memory.** The project does not enforce a total memory cap by default: `SANDBOX_TOTAL_MEMORY_MB`
+is off. Each sandboxed process gets 4 GB of address space (`SANDBOX_MEMORY_MB`), which is not the
+same as 4 GB of real memory. For big builds, give the machine at least 4 GB of free RAM. Set
+`SANDBOX_TOTAL_MEMORY_MB` if you would rather the run die than the machine.
+
+**The full sandbox.** On a Linux host with namespaces (a VM, not Render's free plan), set
+`SANDBOX_ISOLATION=namespaces`. Package installs then reach only the registry allowlist, tests run
+with no network at all, and the host's own files are hidden from the repository's code. That is the
+setup this project is designed around.
+
+### When a run ends as Draft or Report
+
+- **Draft** means the pipeline ran and at least one check still fails. Open **Fix these first** at
+  the top of the run page. It names the first error and what to change. A test the original code
+  already failed is reported as such, not blamed on the refactor.
+- **Report** means the language has no adapter yet. You still get a starter Dockerfile, a CI
+  workflow and a readiness report that lists what a human needs to do.
+- **The run stopped at once** with "This server's sandbox is not safe enough". That is the
+  server's own setting, not your repository. Nothing was cloned.
+
+### Words used here
+
+| Word | What it means |
+| --- | --- |
+| Repository, repo | Your project on GitHub. |
+| Diff | The list of lines the run changed, in the `-` and `+` form `git diff` prints. |
+| Patch | A file with the diff in it, which `git apply` turns back into those changes. |
+| Pull request | A request to merge a branch into your repository, which you review and merge. |
+| Gate, check | One hard test a run has to pass, like "tests pass" or "no secrets in code". A model does not decide it. |
+| Sandbox | The locked-down place where your code runs, so it cannot touch the server or other people's work. |
+| Ready, Draft, Report | The three ways a run can end. Ready passed every check. Draft is close. Report means the language is not supported yet. |
+
+### Your code and your data
+
+The repository is cloned into a temporary workspace. It is processed in the sandbox and deleted
+when the run ends. The diff, the logs and the scorecard are kept for 30 days. Your repository has
+to be public for the live site to clone it. Repo2Prod masks the secrets it finds, but a repository
+with a live key in it is still a bad idea. Rotate the key instead of trusting a mask.
+
+### If something breaks
+
+You will not always get a Ready run, and that is fine. If you get stuck, or a run does something
+you cannot explain, say so. Nothing is too small. A question is as welcome as a bug report.
+
+- **Ask, or report a bug:** open an issue with the [bug report form](.github/ISSUE_TEMPLATE/bug_report.yml),
+  or reach Ritesh on GitHub at [@riteshsah235](https://github.com/riteshsah235). The run ID and the
+  request ID are enough for most reports.
+- **Ask for a feature:** use the [feature request form](.github/ISSUE_TEMPLATE/feature_request.yml).
+- **Fix it yourself:** fork the repository, change the code, run the tests, open a pull request.
+  [CONTRIBUTING.md](CONTRIBUTING.md) has the commands, the branch rules and what CI checks.
+
+There is no email address or phone number here on purpose. GitHub is the way in.
 
 ## Overview
 
@@ -702,7 +873,6 @@ comments.
 | `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` | empty | Open pull requests as a GitHub App |
 | `GITHUB_TOKEN` | empty | Self-hosting alternative to the App |
 | `COMPOSER_GITHUB_TOKEN` | empty | Lifts GitHub's 60 requests/hour limit for PHP package downloads. Repository code can read it during installs, so use a fine-grained token with no permissions |
-
 | `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` | empty | Sign in with GitHub (the App's own OAuth client) |
 | `PUBLIC_URL` | from the request | The site's address, for the sign-in callback and links in PR comments |
 | `SIGNED_IN_DAILY_RUNS` | `30` | Daily runs for users signed in with GitHub |
