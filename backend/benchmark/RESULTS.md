@@ -1,125 +1,116 @@
 # Real-repo benchmark
 
-102 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
+93 public repositories, pinned in `benchmark/repos.txt`, run through the full pipeline in the production sandbox. READY means every gate passed and the pull request would open ready for review; DRAFT means Repo2Prod finished but at least one gate failed, so the PR would open as a draft that says which. A language is stable when at least 80% of its repos are READY and none crash.
 
-## Summary (v0.9.0)
+| Language | Repos | READY | DRAFT | Crashed | Pass rate | Median time | Status |
+|---|---|---|---|---|---|---|---|
+| Python | 16 | 14 | 2 | 0 | 88% | 10s | stable |
+| JavaScript / TypeScript | 12 | 11 | 1 | 0 | 92% | 27s | stable |
+| Go | 8 | 8 | 0 | 0 | 100% | 23s | stable |
+| Java | 12 | 4 | 8 | 0 | 33% | 87s | beta |
+| Kotlin | 6 | 0 | 6 | 0 | 0% | 35s | beta |
+| Rust | 4 | 2 | 2 | 0 | 50% | 17s | beta |
+| Ruby | 5 | 5 | 0 | 0 | 100% | 15s | stable |
+| PHP | 13 | 12 | 1 | 0 | 92% | 9s | stable |
+| Mixed | 5 | 4 | 1 | 0 | 80% | 96s | stable |
+| C# | 4 | 2 | 2 | 0 | 50% | 170s | beta |
+| Dart | 4 | 2 | 2 | 0 | 50% | 14s | beta |
+| C/C++ | 4 | 4 | 0 | 0 | 100% | 3s | stable |
 
-v0.9.0 re-ran the languages in the **live site's own sandbox mode**: the basic tier (no namespaces, as on Render) with `SANDBOX_BASIC_SOCKETS=true`, one job at a time (2026-12-22/23). Java comes from GitHub's runners (v0.8.6), because the benchmark machine is rate-limited by Maven Central. Kotlin, C#, Scala, Swift and Elixir are pinned but not yet measured: they need the in-image benchmark on GitHub's runners.
-
-| Language | Repos | READY | DRAFT | Crashed | Pass rate | Status |
-|---|---|---|---|---|---|---|
-| Python | 16 | 14 | 2 | 0 | 88% | stable |
-| JavaScript / TypeScript | 12 | 11 | 1 | 0 | 92% | stable |
-| Go | 8 | 8 | 0 | 0 | 100% | stable |
-| Rust | 4 | 4 | 0 | 0 | 100% | stable |
-| Ruby | 5 | 5 | 0 | 0 | 100% | stable |
-| PHP | 13 | 12 | 1 | 0 | 92% | stable |
-| Java | 12 | 10 | 2 | 0 | 83% | stable |
-| Mixed | 5 | 4 | 1 | 0 | 80% | **stable (new in v0.9.0)** |
-| Dart | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
-| C/C++ | 4 | 4 | 0 | 0 | 100% | **stable (new in v0.9.0)** |
-| Kotlin | 6 | | | | not measured | build |
-| C# | 4 | | | | not measured | build |
-| Scala | 2 | | | | not measured | build |
-| Swift | 3 | | | | not measured | build |
-| Elixir | 4 | | | | not measured | build |
-
-With sockets blocked in the basic tier (`SANDBOX_BASIC_SOCKETS=false`), JavaScript and Go library runs open as drafts, because their generated service tests start a local server: expressjs/cors, lukeed/dequal and joho/godotenv were DRAFT without it and READY with it.
-
-Under Render's free-plan limits (`SANDBOX_TOTAL_MEMORY_MB=300`, 128 processes) a sample of Python, JavaScript, Go, Ruby, PHP, C and mixed repositories stayed READY; Rust (dtolnay/itoa, dtolnay/anyhow) and Dart (dart-lang/path, google/quiver-dart) stopped at the memory limit even one crate or test file at a time.
-
-No repository crashed in the final runs.
-
-### Not ready on GitHub's runners, and why
-
-| Repo | Language | Failing gates | Why |
-|---|---|---|---|
-| [square/javapoet](https://github.com/square/javapoet) | Java | build | its Error Prone compiler setup needs the javac of JDK 9 (`cannot access java.io.IOException` on every newer JDK) |
-| [jhy/jsoup](https://github.com/jhy/jsoup) | Java | tests | 2646 of 2650 tests pass; the 4 failures look like network tests (the runner's sandbox has no hardware network interface); on the benchmark machine they count as already failing and it is READY |
-| [Kotlin/kotlinx-cli](https://github.com/Kotlin/kotlinx-cli) | Kotlin | tests, docker | its build plugin comes from JetBrains Space, which no longer serves it |
-| [tiangolo/full-stack-fastapi-template](https://github.com/tiangolo/full-stack-fastapi-template) | Mixed | pytest, existing tests | the backend's tests import the built frontend (`backend/app/frontend`), and the frontend's Playwright tests need the backend running |
-
-## Every repo: Java, Kotlin, PHP and mixed (benchmark machine, before the runner pass)
+## Every repo
 
 | Repo | Language | Result | Failing gates | Time | Why |
 |---|---|---|---|---|---|
-| [square/javapoet](https://github.com/square/javapoet) | Java | READY |  | 92.5s |  |
-| [skyscreamer/JSONassert](https://github.com/skyscreamer/JSONassert) | Java | READY |  | 69.3s |  |
-| [FasterXML/jackson-annotations](https://github.com/FasterXML/jackson-annotations) | Java | DRAFT | tests | 6.6s | needs a SNAPSHOT parent POM from central.sonatype.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
-| [apache/commons-cli](https://github.com/apache/commons-cli) | Java | READY |  | 95.0s |  |
-| [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) | Java | READY |  | 203.1s |  |
-| [google/compile-testing](https://github.com/google/compile-testing) | Java | READY |  | 83.7s |  |
-| [michaelbull/kotlin-result](https://github.com/michaelbull/kotlin-result) | Kotlin | DRAFT | tests | 452.5s | Kotlin Multiplatform; since v0.8.0 only the JVM target is built, but its convention plugin still downloads the Kotlin/Native compiler from download.jetbrains.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
-| [Kotlin/kotlinx-cli](https://github.com/Kotlin/kotlinx-cli) | Kotlin | DRAFT | tests | 57.5s | its build plugin comes from JetBrains Space (maven.pkg.jetbrains.space), which no longer serves it (v0.6.0 runs its Gradle 7.6 on JDK 17, which got past the earlier JDK 21 failure) |
-| [vlucas/phpdotenv](https://github.com/vlucas/phpdotenv) | PHP | READY |  | 554.5s |  |
-| [symfony/polyfill-ctype](https://github.com/symfony/polyfill-ctype) | PHP | READY |  | 3.7s |  |
+| [un33k/python-slugify](https://github.com/un33k/python-slugify) | Python + Jupyter | READY |  | 9.7s |  |
+| [pallets/itsdangerous](https://github.com/pallets/itsdangerous) | Python + Jupyter | READY |  | 8.7s |  |
+| [python-humanize/humanize](https://github.com/python-humanize/humanize) | Python + Jupyter | DRAFT | pytest, boot | 12.7s | `_version.py` is generated by hatch-vcs at build time, so the source tree does not import without a build step |
+| [sloria/environs](https://github.com/sloria/environs) | Python + Jupyter | READY |  | 15.7s |  |
+| [jd/tenacity](https://github.com/jd/tenacity) | Python + Jupyter | READY |  | 21.5s |  |
+| [carpedm20/emoji](https://github.com/carpedm20/emoji) | Python + Jupyter | READY |  | 15.7s |  |
+| [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) | Python + Jupyter | READY |  | 10.1s |  |
+| [pytest-dev/pluggy](https://github.com/pytest-dev/pluggy) | Python + Jupyter | READY |  | 9.0s |  |
+| [theskumar/python-dotenv](https://github.com/theskumar/python-dotenv) | Python + Jupyter | READY |  | 11.5s |  |
+| [tartley/colorama](https://github.com/tartley/colorama) | Python + Jupyter | READY |  | 8.3s |  |
+| [pallets/markupsafe](https://github.com/pallets/markupsafe) | Python + Jupyter | READY |  | 10.6s |  |
+| [hynek/structlog](https://github.com/hynek/structlog) | Python + Jupyter | READY |  | 20.0s |  |
+| [karpathy/micrograd](https://github.com/karpathy/micrograd) | Python + Jupyter | READY |  | 9.7s |  |
+| [jakevdp/sklearn_tutorial](https://github.com/jakevdp/sklearn_tutorial) | Python + Jupyter | DRAFT | pytest, boot | 24.9s | 2013 Python 2 notebooks; the scikit-learn APIs they use no longer exist on Python 3.11+ |
+| [miguelgrinberg/REST-tutorial](https://github.com/miguelgrinberg/REST-tutorial) | Python + Jupyter | READY |  | 8.1s |  |
+| [heroku/python-getting-started](https://github.com/heroku/python-getting-started) | Python + Jupyter | READY |  | 8.7s |  |
+| [sindresorhus/slugify](https://github.com/sindresorhus/slugify) | JavaScript / TypeScript | READY |  | 22.5s |  |
+| [sindresorhus/p-limit](https://github.com/sindresorhus/p-limit) | JavaScript / TypeScript | READY |  | 87.0s |  |
+| [sindresorhus/escape-string-regexp](https://github.com/sindresorhus/escape-string-regexp) | JavaScript / TypeScript | READY |  | 41.6s |  |
+| [lukeed/clsx](https://github.com/lukeed/clsx) | JavaScript / TypeScript | READY |  | 6.3s |  |
+| [lukeed/kleur](https://github.com/lukeed/kleur) | JavaScript / TypeScript | READY |  | 5.9s |  |
+| [ai/nanoid](https://github.com/ai/nanoid) | JavaScript / TypeScript | DRAFT | tests, existing_tests, boot | 143.5s | the project's `oxlint` step crashes under the sandbox's per-process memory limit (it reserves large memory pools) |
+| [jonschlinkert/is-number](https://github.com/jonschlinkert/is-number) | JavaScript / TypeScript | READY |  | 60.9s |  |
+| [expressjs/cors](https://github.com/expressjs/cors) | JavaScript / TypeScript | READY |  | 21.1s |  |
+| [chalk/chalk](https://github.com/chalk/chalk) | JavaScript / TypeScript | READY |  | 32.3s |  |
+| [developit/mitt](https://github.com/developit/mitt) | JavaScript / TypeScript | READY |  | 45.8s |  |
+| [lukeed/dequal](https://github.com/lukeed/dequal) | JavaScript / TypeScript | READY |  | 6.0s |  |
+| [heroku/node-js-getting-started](https://github.com/heroku/node-js-getting-started) | JavaScript / TypeScript | READY |  | 10.0s |  |
+| [google/uuid](https://github.com/google/uuid) | Go | READY |  | 23.6s |  |
+| [pkg/errors](https://github.com/pkg/errors) | Go | READY |  | 22.3s |  |
+| [fatih/color](https://github.com/fatih/color) | Go | READY |  | 25.7s |  |
+| [joho/godotenv](https://github.com/joho/godotenv) | Go | READY |  | 17.4s |  |
+| [gorilla/mux](https://github.com/gorilla/mux) | Go | READY |  | 19.8s |  |
+| [rs/xid](https://github.com/rs/xid) | Go | READY |  | 20.6s |  |
+| [spf13/cast](https://github.com/spf13/cast) | Go | READY |  | 22.8s |  |
+| [heroku/go-getting-started](https://github.com/heroku/go-getting-started) | Go | READY |  | 52.1s |  |
+| [square/javapoet](https://github.com/square/javapoet) | Java | READY |  | 125.1s |  |
+| [skyscreamer/JSONassert](https://github.com/skyscreamer/JSONassert) | Java | READY |  | 97.4s |  |
+| [FasterXML/jackson-annotations](https://github.com/FasterXML/jackson-annotations) | Java | DRAFT | tests | 5.9s | needs a SNAPSHOT parent POM from central.sonatype.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
+| [apache/commons-cli](https://github.com/apache/commons-cli) | Java | READY |  | 199.5s |  |
+| [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) | Java | DRAFT | tests | 35.7s |  |
+| [google/compile-testing](https://github.com/google/compile-testing) | Java | DRAFT | tests | 122.7s |  |
+| [michaelbull/kotlin-result](https://github.com/michaelbull/kotlin-result) | Kotlin | DRAFT | tests | 44.0s | Kotlin Multiplatform; since v0.8.0 only the JVM target is built, but its convention plugin still downloads the Kotlin/Native compiler from download.jetbrains.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
+| [Kotlin/kotlinx-cli](https://github.com/Kotlin/kotlinx-cli) | Kotlin | DRAFT | tests | 34.4s | its build plugin comes from JetBrains Space (maven.pkg.jetbrains.space), which no longer serves it (v0.6.0 runs its Gradle 7.6 on JDK 17, which got past the earlier JDK 21 failure) |
+| [dtolnay/itoa](https://github.com/dtolnay/itoa) | Rust | DRAFT | build, tests | 21.3s |  |
+| [seanmonstar/num_cpus](https://github.com/seanmonstar/num_cpus) | Rust | READY |  | 7.6s |  |
+| [dtolnay/anyhow](https://github.com/dtolnay/anyhow) | Rust | DRAFT | build, tests | 28.4s |  |
+| [rust-lang-nursery/lazy-static.rs](https://github.com/rust-lang-nursery/lazy-static.rs) | Rust | READY |  | 13.0s |  |
+| [dry-rb/dry-inflector](https://github.com/dry-rb/dry-inflector) | Ruby | READY |  | 33.5s |  |
+| [piotrmurach/tty-color](https://github.com/piotrmurach/tty-color) | Ruby | READY |  | 17.1s |  |
+| [jnunemaker/crack](https://github.com/jnunemaker/crack) | Ruby | READY |  | 15.3s |  |
+| [rack/rack-test](https://github.com/rack/rack-test) | Ruby | READY |  | 5.9s |  |
+| [ruby/ostruct](https://github.com/ruby/ostruct) | Ruby | READY |  | 6.2s |  |
+| [vlucas/phpdotenv](https://github.com/vlucas/phpdotenv) | PHP | READY |  | 11.2s |  |
+| [symfony/polyfill-ctype](https://github.com/symfony/polyfill-ctype) | PHP | READY |  | 3.2s |  |
 | [php-fig/log](https://github.com/php-fig/log) | PHP | READY |  | 2.6s |  |
-| [slimphp/Slim-Skeleton](https://github.com/slimphp/Slim-Skeleton) | PHP | DRAFT | tests | 501.7s | phpstan/phpstan ships only as a zip from GitHub's API (no git source to fall back to), and the benchmark machine's proxy refuses those downloads; GitHub's own runners have no such block |
-| [jhy/jsoup](https://github.com/jhy/jsoup) | Java | READY |  | 121.9s |  |
-| [apache/commons-text](https://github.com/apache/commons-text) | Java | READY |  | 228.2s |  |
-| [apache/commons-codec](https://github.com/apache/commons-codec) | Java | READY |  | 145.7s |  |
-| [apache/commons-csv](https://github.com/apache/commons-csv) | Java | READY |  | 115.7s |  |
-| [heroku/java-getting-started](https://github.com/heroku/java-getting-started) | Java | READY |  | 80.9s |  |
-| [michaelbull/kotlin-retry](https://github.com/michaelbull/kotlin-retry) | Kotlin | READY |  | 218.7s |  |
-| [square/kotlinpoet](https://github.com/square/kotlinpoet) | Kotlin | READY |  | 308.2s |  |
-| [guzzle/psr7](https://github.com/guzzle/psr7) | PHP | DRAFT | tests | 499.8s | same phpstan download block as Slim-Skeleton |
-| [nikic/FastRoute](https://github.com/nikic/FastRoute) | PHP | DRAFT | tests | 567.8s | same phpstan download block as Slim-Skeleton |
+| [slimphp/Slim-Skeleton](https://github.com/slimphp/Slim-Skeleton) | PHP | READY |  | 11.2s |  |
+| [jhy/jsoup](https://github.com/jhy/jsoup) | Java | DRAFT | tests | 44.0s |  |
+| [apache/commons-text](https://github.com/apache/commons-text) | Java | DRAFT | tests | 24.4s | 2 of 2078 of the project's own tests fail on current JDK builds, which lowered the XML entity-expansion limit (JAXP00010001); not caused by Repo2Prod |
+| [apache/commons-codec](https://github.com/apache/commons-codec) | Java | READY |  | 180.5s |  |
+| [apache/commons-csv](https://github.com/apache/commons-csv) | Java | DRAFT | build, tests | 76.0s |  |
+| [heroku/java-getting-started](https://github.com/heroku/java-getting-started) | Java | DRAFT | tests | 4.6s |  |
+| [google/gson](https://github.com/google/gson) | Java | DRAFT | tests | 202.4s | multi-module build; all 5011 tests pass, but the R8 shrinker test module needs dl.google.com, which the benchmark machine's network blocks (allowed in the product's allowlist) |
+| [michaelbull/kotlin-retry](https://github.com/michaelbull/kotlin-retry) | Kotlin | DRAFT | tests | 29.0s |  |
+| [square/kotlinpoet](https://github.com/square/kotlinpoet) | Kotlin | DRAFT | tests | 24.3s |  |
+| [guzzle/psr7](https://github.com/guzzle/psr7) | PHP | READY |  | 13.1s |  |
+| [nikic/FastRoute](https://github.com/nikic/FastRoute) | PHP | READY |  | 16.9s |  |
 | [webmozarts/assert](https://github.com/webmozarts/assert) | PHP | READY |  | 3.4s |  |
-| [doctrine/inflector](https://github.com/doctrine/inflector) | PHP | DRAFT | tests | 468.8s | same phpstan download block as Slim-Skeleton |
-| [doctrine/lexer](https://github.com/doctrine/lexer) | PHP | DRAFT | tests | 487.5s | same phpstan download block as Slim-Skeleton |
-| [egulias/EmailValidator](https://github.com/egulias/EmailValidator) | PHP | DRAFT | tests | 611.1s | same phpstan download block as Slim-Skeleton |
-| [schmittjoh/php-option](https://github.com/schmittjoh/php-option) | PHP | READY |  | 532.3s |  |
-| [vlucas/valitron](https://github.com/vlucas/valitron) | PHP | DRAFT | phpunit | 546.9s | same phpstan download block as Slim-Skeleton |
-| [heroku/php-getting-started](https://github.com/heroku/php-getting-started) | PHP | DRAFT | tests | 2.4s | its lock file needs PHP 8.4 and the benchmark machine has 8.3 (the image has 8.4); v0.8.0 now installs anyway and lets the tests decide |
-| [Shashwatology/Tayo](https://github.com/Shashwatology/Tayo) | Mixed: Python + JS/TS | READY |  | 338.2s |  |
-| [testdrivenio/fastapi-react](https://github.com/testdrivenio/fastapi-react) | JavaScript / TypeScript | READY |  | 3.7s |  |
-
-## Every repo: Python, JavaScript / TypeScript, Go, Rust and Ruby (v0.5.0)
-
-| Repo | Language | Result | Failing gates | Time | Why |
-|---|---|---|---|---|---|
-| [un33k/python-slugify](https://github.com/un33k/python-slugify) | Python + Jupyter | READY |  | 8.8s |  |
-| [pallets/itsdangerous](https://github.com/pallets/itsdangerous) | Python + Jupyter | READY |  | 7.6s |  |
-| [python-humanize/humanize](https://github.com/python-humanize/humanize) | Python + Jupyter | DRAFT | pytest, boot | 11.1s | `_version.py` is generated by hatch-vcs at build time, so the source tree does not import without a build step |
-| [sloria/environs](https://github.com/sloria/environs) | Python + Jupyter | READY |  | 16.5s |  |
-| [jd/tenacity](https://github.com/jd/tenacity) | Python + Jupyter | READY |  | 20.0s |  |
-| [carpedm20/emoji](https://github.com/carpedm20/emoji) | Python + Jupyter | READY |  | 13.7s |  |
-| [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) | Python + Jupyter | READY |  | 7.6s |  |
-| [pytest-dev/pluggy](https://github.com/pytest-dev/pluggy) | Python + Jupyter | READY |  | 7.4s |  |
-| [theskumar/python-dotenv](https://github.com/theskumar/python-dotenv) | Python + Jupyter | READY |  | 15.4s |  |
-| [tartley/colorama](https://github.com/tartley/colorama) | Python + Jupyter | READY |  | 7.4s |  |
-| [pallets/markupsafe](https://github.com/pallets/markupsafe) | Python + Jupyter | READY |  | 9.2s |  |
-| [hynek/structlog](https://github.com/hynek/structlog) | Python + Jupyter | DRAFT | pytest, boot | 49.6s | since FastAPI 0.165-0.167 (December 2026) the generated service fails at startup inside FastAPI's built-in OpenTelemetry logging, only next to structlog's own code; v0.4.0 hits the same, under investigation |
-| [karpathy/micrograd](https://github.com/karpathy/micrograd) | Python + Jupyter | READY |  | 13.4s |  |
-| [jakevdp/sklearn_tutorial](https://github.com/jakevdp/sklearn_tutorial) | Python + Jupyter | DRAFT | pytest, boot | 29.4s | 2013 Python 2 notebooks; the scikit-learn APIs they use no longer exist on Python 3.11+ |
-| [miguelgrinberg/REST-tutorial](https://github.com/miguelgrinberg/REST-tutorial) | Python + Jupyter | READY |  | 6.9s |  |
-| [heroku/python-getting-started](https://github.com/heroku/python-getting-started) | Python + Jupyter | READY |  | 8.0s |  |
-| [sindresorhus/slugify](https://github.com/sindresorhus/slugify) | JavaScript / TypeScript | READY |  | 17.7s |  |
-| [sindresorhus/p-limit](https://github.com/sindresorhus/p-limit) | JavaScript / TypeScript | READY |  | 77.4s |  |
-| [sindresorhus/escape-string-regexp](https://github.com/sindresorhus/escape-string-regexp) | JavaScript / TypeScript | READY |  | 30.2s |  |
-| [lukeed/clsx](https://github.com/lukeed/clsx) | JavaScript / TypeScript | READY |  | 4.3s |  |
-| [lukeed/kleur](https://github.com/lukeed/kleur) | JavaScript / TypeScript | READY |  | 3.4s |  |
-| [ai/nanoid](https://github.com/ai/nanoid) | JavaScript / TypeScript | DRAFT | tests, existing_tests, boot | 65.0s | the project's `oxlint` step crashes under the sandbox's per-process memory limit (it reserves large memory pools) |
-| [jonschlinkert/is-number](https://github.com/jonschlinkert/is-number) | JavaScript / TypeScript | READY |  | 57.5s |  |
-| [expressjs/cors](https://github.com/expressjs/cors) | JavaScript / TypeScript | READY |  | 13.9s |  |
-| [chalk/chalk](https://github.com/chalk/chalk) | JavaScript / TypeScript | READY |  | 27.4s |  |
-| [developit/mitt](https://github.com/developit/mitt) | JavaScript / TypeScript | READY |  | 38.7s |  |
-| [lukeed/dequal](https://github.com/lukeed/dequal) | JavaScript / TypeScript | READY |  | 4.2s |  |
-| [heroku/node-js-getting-started](https://github.com/heroku/node-js-getting-started) | JavaScript / TypeScript | READY |  | 8.9s |  |
-| [google/uuid](https://github.com/google/uuid) | Go | READY |  | 31.5s |  |
-| [pkg/errors](https://github.com/pkg/errors) | Go | READY |  | 29.7s |  |
-| [fatih/color](https://github.com/fatih/color) | Go | READY |  | 37.3s |  |
-| [joho/godotenv](https://github.com/joho/godotenv) | Go | READY |  | 26.5s |  |
-| [gorilla/mux](https://github.com/gorilla/mux) | Go | READY |  | 31.1s |  |
-| [rs/xid](https://github.com/rs/xid) | Go | READY |  | 26.5s |  |
-| [spf13/cast](https://github.com/spf13/cast) | Go | READY |  | 27.9s |  |
-| [heroku/go-getting-started](https://github.com/heroku/go-getting-started) | Go | READY |  | 52.7s |  |
-| [dtolnay/itoa](https://github.com/dtolnay/itoa) | Rust | READY |  | 28.5s |  |
-| [seanmonstar/num_cpus](https://github.com/seanmonstar/num_cpus) | Rust | READY |  | 8.4s |  |
-| [dtolnay/anyhow](https://github.com/dtolnay/anyhow) | Rust | READY |  | 21.3s |  |
-| [rust-lang-nursery/lazy-static.rs](https://github.com/rust-lang-nursery/lazy-static.rs) | Rust | READY |  | 15.2s |  |
-| [dry-rb/dry-inflector](https://github.com/dry-rb/dry-inflector) | Ruby | READY |  | 31.0s |  |
-| [piotrmurach/tty-color](https://github.com/piotrmurach/tty-color) | Ruby | READY |  | 15.1s |  |
-| [jnunemaker/crack](https://github.com/jnunemaker/crack) | Ruby | READY |  | 11.8s |  |
-| [rack/rack-test](https://github.com/rack/rack-test) | Ruby | READY |  | 4.3s |  |
-| [ruby/ostruct](https://github.com/ruby/ostruct) | Ruby | READY |  | 5.0s |  |
+| [doctrine/inflector](https://github.com/doctrine/inflector) | PHP | READY |  | 13.3s |  |
+| [doctrine/lexer](https://github.com/doctrine/lexer) | PHP | READY |  | 6.3s |  |
+| [egulias/EmailValidator](https://github.com/egulias/EmailValidator) | PHP | READY |  | 19.0s |  |
+| [schmittjoh/php-option](https://github.com/schmittjoh/php-option) | PHP | READY |  | 5.6s |  |
+| [vlucas/valitron](https://github.com/vlucas/valitron) | PHP | READY |  | 9.1s |  |
+| [heroku/php-getting-started](https://github.com/heroku/php-getting-started) | PHP | DRAFT | phpunit | 7.4s | its lock file needs PHP 8.4 and the benchmark machine has 8.3 (the image has 8.4); v0.8.0 now installs anyway and lets the tests decide |
+| [Shashwatology/Tayo](https://github.com/Shashwatology/Tayo) | Mixed: Python + JS/TS | READY |  | 248.2s |  |
+| [testdrivenio/fastapi-react](https://github.com/testdrivenio/fastapi-react) | JavaScript / TypeScript | READY |  | 2.4s |  |
+| [tiangolo/full-stack-fastapi-template](https://github.com/tiangolo/full-stack-fastapi-template) | Mixed: Python + JS/TS | DRAFT | backend/pytest, frontend/existing_tests | 138.3s |  |
+| [miguelgrinberg/react-flask-app](https://github.com/miguelgrinberg/react-flask-app) | JavaScript / TypeScript | READY |  | 96.4s |  |
+| [testdrivenio/flask-vue-crud](https://github.com/testdrivenio/flask-vue-crud) | Mixed: JS/TS + Python | READY |  | 11.1s |  |
+| [michaelbull/kotlin-inline-logger](https://github.com/michaelbull/kotlin-inline-logger) | Kotlin | DRAFT | tests | 55.6s |  |
+| [JakeWharton/picnic](https://github.com/JakeWharton/picnic) | Kotlin | DRAFT | tests | 36.3s |  |
+| [ardalis/SmartEnum](https://github.com/ardalis/SmartEnum) | C# | DRAFT | docker | 229.3s |  |
+| [ardalis/GuardClauses](https://github.com/ardalis/GuardClauses) | C# | READY |  | 30.9s |  |
+| [khellang/Scrutor](https://github.com/khellang/Scrutor) | C# | DRAFT | tests, docker | 696.6s |  |
+| [jbogard/MediatR](https://github.com/jbogard/MediatR) | C# | READY |  | 111.3s |  |
+| [dart-lang/collection](https://github.com/dart-lang/collection) | Dart | READY |  | 20.0s |  |
+| [dart-lang/path](https://github.com/dart-lang/path) | Dart | DRAFT | tests | 10.4s |  |
+| [dart-lang/args](https://github.com/dart-lang/args) | Dart | READY |  | 16.9s |  |
+| [google/quiver-dart](https://github.com/google/quiver-dart) | Dart | DRAFT | tests | 9.2s |  |
+| [DaveGamble/cJSON](https://github.com/DaveGamble/cJSON) | C/C++ | READY |  | 12.7s |  |
+| [kgabis/parson](https://github.com/kgabis/parson) | C/C++ | READY |  | 3.1s |  |
+| [benhoyt/inih](https://github.com/benhoyt/inih) | C/C++ | READY |  | 1.6s |  |
+| [zserge/jsmn](https://github.com/zserge/jsmn) | C/C++ | READY |  | 2.2s |  |
