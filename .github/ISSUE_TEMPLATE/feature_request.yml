@@ -1,0 +1,54 @@
+name: Feature request
+description: Ask for something Repo2Prod does not do yet.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution. A request that says what you were trying to do
+        is easier to build than one that only names a setting.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The job you were doing and where Repo2Prod stopped helping.
+      placeholder: I run Repo2Prod on a class of 40 students and ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like it to do
+      description: The behaviour you want, and where in the app or the API it would live.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: A workaround, another tool, or a setting you changed. Optional.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Run pipeline or gates
+        - A language adapter
+        - Sandbox and isolation
+        - Web UI
+        - API or MCP server
+        - Deployment and hosting
+        - Documentation
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the open issues and the roadmap in the README.
+          required: true
