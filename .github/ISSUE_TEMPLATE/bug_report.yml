@@ -1,0 +1,75 @@
+name: Bug report
+description: Something did not work the way the README says it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not paste a private repository URL, an API key, a token,
+        or the contents of a `.env` file. If this is a security problem, close this form and read
+        the security section of CONTRIBUTING.md instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+      placeholder: I pasted https://github.com/... and expected a Ready run, but the run ended as Draft with ...
+    validations:
+      required: true
+  - type: input
+    id: repo
+    attributes:
+      label: Repository URL
+      description: A public repository URL, if one is needed to reproduce this. Leave it empty for a private repository.
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: false
+  - type: input
+    id: run-id
+    attributes:
+      label: Run ID
+      description: From the run page URL, /runs/<id>.
+    validations:
+      required: false
+  - type: input
+    id: request-id
+    attributes:
+      label: Request ID
+      description: The X-Request-ID shown on a server error, if there was one.
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen
+      options:
+        - The live site (repo2prod.onrender.com)
+        - My own machine (make api or docker compose)
+        - The production image (make docker)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or host
+      description: Browser and version, or the machine and the Python and Node versions if you ran it yourself.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: The message you saw
+      description: The first error line from the run page. Secrets are masked, but check before you paste.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the open issues and this is not a duplicate.
+          required: true
+        - label: This report contains no key, token, password or private repository URL.
+          required: true
