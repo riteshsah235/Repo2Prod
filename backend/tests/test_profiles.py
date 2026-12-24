@@ -251,3 +251,49 @@ def test_secrets_in_config_files_get_placeholders_not_code():
     assert yml == "token: '${API_TOKEN}'"
     java = adapter.fix_secret_file(None, "A.java", 'String t = "q8ZtR4nW2vLx9Kp3";', [finding])
     assert "System.getenv" in java
+
+
+def test_csharp_and_swift_stay_out_of_tmp_and_skip_benchmark_projects(tmp_path, monkeypatch):
+    from app.analyzers.secrets import SKIP_DIRS
+
+    lib = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+    exe = lib + "<OutputType>Exe</OutputType>"
+    adapter, _, _ = _profile(
+        tmp_path,
+        {
+            "Lib.sln": "",
+            "src/Lib/Lib.csproj": lib + "<TargetFrameworks>net11.0;net10.0</TargetFrameworks>"
+            "</PropertyGroup></Project>",
+            "src/Lib/Lib.cs": "public class L {}\n",
+            "benchmarks/Bench/Bench.csproj": exe + "</PropertyGroup></Project>",
+            "benchmarks/Bench/Program.cs": "class P {}\n",
+        },
+        monkeypatch,
+    )
+    assert adapter.facts["project"] == "src/Lib/Lib.csproj" and adapter.facts["dotnet"] == "11.0"
+    assert '"src/Lib/Lib.csproj" -c Release -f net11.0' in adapter.dockerfile(None)
+    # MSBuild puts its node sockets in /tmp whatever $TMPDIR says; the sandbox refuses /tmp.
+    for cmd in (adapter.install_cmd(None), adapter.build_cmd(None), adapter.test_cmd(None)):
+        assert "-m:1" in cmd
+    assert "obj" in SKIP_DIRS  # generated binding redirects are full of key tokens
+
+    from app.adapters.universal.languages import SwiftAdapter
+
+    swift = SwiftAdapter()
+    assert swift.build_cmd(None)[:4] == ["swift", "build", "--build-system", "native"]
+    assert swift.test_cmd(None) == ["swift", "test", "--build-system", "native"]
+
+
+def test_csharp_testing_platform_mode_names_the_solution(tmp_path, monkeypatch):
+    adapter, _, _ = _profile(
+        tmp_path,
+        {
+            "global.json": '{"test": {"runner": "Microsoft.Testing.Platform"}}',
+            "App.slnx": "",
+            "src/App/App.csproj": "<Project><PropertyGroup><TargetFramework>net10.0"
+            "</TargetFramework></PropertyGroup></Project>",
+            "src/App/A.cs": "class A {}\n",
+        },
+        monkeypatch,
+    )
+    assert adapter.test_cmd(None)[-2:] == ["--solution", "App.slnx"]

@@ -105,6 +105,7 @@ SKIP_DIRS = {
     "vendor",
     "target",
     "bower_components",
+    "obj",  # .NET intermediate build output
 }
 # Values that read as words or code names (AUTH_FAILED, password_reset, authFailed): enum
 # members and labels, not credentials. Real secrets mix in digits or random casing.
@@ -166,6 +167,9 @@ def _iter_files(root: Path):
             or path.name.startswith(".env")
             or path.name in SECRET_FILE_NAMES
         ) and path.stat().st_size <= 2_000_000:
+            # .NET build output: generated binding redirects are full of public-key tokens
+            if path.name.lower().endswith((".dll.config", ".exe.config")):
+                continue
             yield path
 
 
