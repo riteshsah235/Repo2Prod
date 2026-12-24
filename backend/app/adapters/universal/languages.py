@@ -137,7 +137,10 @@ class CSharpAdapter(ProfileAdapter):
     # and the build waits for them until the step's time limit.
     def install_cmd(self, ctx):
         target = self.facts.get("target")
-        return ["dotnet", "restore", "-m:1", *([target] if target else [])]
+        # NuGet's audit turns each newly published advisory into a restore error in projects
+        # that treat warnings as errors, so the same commit stops building as time passes.
+        # Dependabot (generated) and the security scan report vulnerable packages instead.
+        return ["dotnet", "restore", "-m:1", "-p:NuGetAudit=false", *([target] if target else [])]
 
     def build_cmd(self, ctx):
         target = self.facts.get("target")
