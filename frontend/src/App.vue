@@ -17,5 +17,12 @@ import TopNav from './components/TopNav.vue'
       <p class="mono">REPO2PROD · prototype to production, proven by execution</p>
       <p class="mono">&copy; 2026 Repo2Prod. All rights reserved.</p>
     </div>
+    <nav class="wrap -mt-4 pb-10 flex flex-wrap gap-x-5 gap-y-2 mono text-[0.72rem] uppercase tracking-wider text-ink-2" aria-label="Project">
+      <a href="https://github.com/riteshsah235/Repo2Prod" target="_blank" rel="noreferrer" class="hover:text-ink transition-colors">Source</a>
+      <a href="https://github.com/riteshsah235/Repo2Prod#start-here-if-you-are-a-student" target="_blank" rel="noreferrer" class="hover:text-ink transition-colors">Student guide</a>
+      <a href="https://github.com/riteshsah235" target="_blank" rel="noreferrer" class="hover:text-ink transition-colors">Ask on GitHub</a>
+      <a href="https://github.com/riteshsah235/Repo2Prod/issues/new/choose" target="_blank" rel="noreferrer" class="hover:text-ink transition-colors">Report a bug</a>
+      <a href="https://github.com/riteshsah235/Repo2Prod/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer" class="hover:text-ink transition-colors">Contributing</a>
+    </nav>
   </footer>
 </template>
