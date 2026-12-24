@@ -282,3 +282,18 @@ def test_csharp_and_swift_stay_out_of_tmp_and_skip_benchmark_projects(tmp_path, 
     swift = SwiftAdapter()
     assert swift.build_cmd(None)[:4] == ["swift", "build", "--build-system", "native"]
     assert swift.test_cmd(None) == ["swift", "test", "--build-system", "native"]
+
+
+def test_csharp_testing_platform_mode_names_the_solution(tmp_path, monkeypatch):
+    adapter, _, _ = _profile(
+        tmp_path,
+        {
+            "global.json": '{"test": {"runner": "Microsoft.Testing.Platform"}}',
+            "App.slnx": "",
+            "src/App/App.csproj": "<Project><PropertyGroup><TargetFramework>net10.0"
+            "</TargetFramework></PropertyGroup></Project>",
+            "src/App/A.cs": "class A {}\n",
+        },
+        monkeypatch,
+    )
+    assert adapter.test_cmd(None)[-2:] == ["--solution", "App.slnx"]

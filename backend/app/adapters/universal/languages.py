@@ -97,6 +97,8 @@ class CSharpAdapter(ProfileAdapter):
             "target": solution.name if solution else rel,
             # A multi-targeted project publishes one framework at a time.
             "framework": f"net{tfm}" if len([t for t in tfms if t]) > 1 and versions else "",
+            # .NET 10's Microsoft.Testing.Platform mode takes --solution/--project, not a path.
+            "mtp": "Microsoft.Testing.Platform" in read(ctx.repo_dir / "global.json"),
         }
         if tests:
             self.existing_test_cmd = ["dotnet", "test"]
@@ -156,6 +158,16 @@ class CSharpAdapter(ProfileAdapter):
 
     def test_cmd(self, ctx):
         target = self.facts.get("target")
+        if self.facts.get("mtp"):  # already built; this mode runs no MSBuild nodes
+            flag = "--solution" if re.search(r"\.slnx?$", target or "") else "--project"
+            return [
+                "dotnet",
+                "test",
+                "--no-build",
+                "-c",
+                "Release",
+                *([flag, target] if target else []),
+            ]
         return [
             "dotnet",
             "test",
